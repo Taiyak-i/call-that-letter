@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Call That Letter</title>
+<meta name="description" content="A single-player train-themed word puzzle game. Spin the wheel, call a letter and ride through 30 real stations. Works offline.">
+<meta name="theme-color" content="#144541">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2064%2064%22%3E%3Crect%20width=%2264%22%20height=%2264%22%20rx=%2212%22%20fill=%22%231d5a55%22/%3E%3Cpath%20d=%22M25%208h14l-3%2010h-8Z%22%20fill=%22%2315191a%22/%3E%3Crect%20x=%2223%22%20y=%226%22%20width=%2218%22%20height=%224%22%20rx=%221.5%22%20fill=%22%23f0b02e%22/%3E%3Ccircle%20cx=%2232%22%20cy=%2232%22%20r=%2216.5%22%20fill=%22%23cf4327%22%20stroke=%22%23f0b02e%22%20stroke-width=%223%22/%3E%3Ccircle%20cx=%2232%22%20cy=%2230%22%20r=%227%22%20fill=%22%23ffe9a8%22%20stroke=%22%2315191a%22%20stroke-width=%222%22/%3E%3Crect%20x=%2213%22%20y=%2244%22%20width=%2238%22%20height=%226%22%20rx=%221.5%22%20fill=%22%2315191a%22/%3E%3Cpath%20d=%22M17%2050H47L53%2058H11Z%22%20fill=%22%23f0b02e%22/%3E%3Cpath%20d=%22M26%2050L23%2058M32%2050V58M38%2050L41%2058%22%20stroke=%22%2315191a%22%20stroke-width=%222%22/%3E%3C/svg%3E">
+<style>
+:root{
+  --field:#1d5a55; --field-deep:#144541; --line:#3b7a73;
+  --case:#15191a; --flap:#2d3436; --flap-hidden:#58a99c;
+  --paper:#f5ecd6; --ink:#15191a;
+  --red:#cf4327; --gold:#f0b02e; --sky:#8cc5d3;
+  --cond:"Avenir Next Condensed","Bahnschrift","Roboto Condensed","Arial Narrow","Helvetica Neue",Arial,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;min-height:100%}
+body{background:var(--field);color:var(--paper);font:500 17px/1.4 var(--cond);font-stretch:condensed;-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+button:disabled{cursor:default}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+
+header{display:flex;align-items:center;gap:10px;padding:10px 20px;background:var(--field-deep)}
+header h1{font-size:24px;line-height:1;margin:0;font-weight:800;flex:1}
+.quiet{background:none;border:1px solid var(--line);border-radius:4px;padding:6px 12px;min-height:36px}
+.quiet:hover{border-color:var(--paper)}
+
+/* railway scene */
+#scene{--h:clamp(130px,25vh,210px);height:var(--h);position:relative;overflow:hidden;background:#b5dadb}
+body.playing #scene{--h:88px}
+#scene>*{position:absolute}
+.hills,.poles{inset:0;background-repeat:repeat-x;background-size:auto 100%}
+.ground{left:0;right:0;bottom:0;height:12%;background:#2f3a35}
+.sleepers{left:0;right:0;bottom:3%;height:6%;background:repeating-linear-gradient(90deg,#8d6a4a 0 9px,transparent 9px 22px)}
+.rail{left:0;right:0;bottom:9%;height:3%;background:#dfe5e3}
+.stn{bottom:11.5%;height:80%;left:0}
+.stn svg,#train svg{height:100%;width:auto;display:block;overflow:visible}
+#train{bottom:11.5%;height:74%;right:38%}
+.stn text{font-family:var(--cond);font-weight:800}
+.puff{fill:#fff;opacity:0;animation:puff 2.7s linear infinite}
+.puff:nth-of-type(2){animation-delay:.9s}.puff:nth-of-type(3){animation-delay:1.8s}
+@keyframes puff{0%{opacity:.95;transform:none}100%{opacity:0;transform:translate(-46px,-26px) scale(2.6)}}
+#train.off .loco{animation:derail 1.5s ease-in-out}
+.loco{transform-box:fill-box;transform-origin:20% 100%}
+@keyframes derail{0%,100%{transform:none}12%{transform:rotate(-9deg)}24%{transform:rotate(12deg) translateY(4px)}80%{transform:rotate(12deg) translateY(4px)}}
+#train.new .car:first-child{animation:couple .7s ease-out}
+@keyframes couple{from{transform:translateX(-260px)}to{transform:none}}
+#confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}
+
+/* setup */
+#setup{max-width:700px;margin:0 auto;padding:30px 20px 60px}
+#setup h2{font-size:clamp(36px,7vw,58px);line-height:1;margin:0 0 12px;font-weight:800;text-wrap:balance}
+#setup .lede{font-size:20px;margin:0 0 24px;max-width:34em}
+fieldset{border:0;margin:0 0 20px;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+legend{font-weight:700;margin-bottom:8px;padding:0}
+.ticket{--n:9px;position:relative;display:block;color:var(--ink);background:var(--paper);padding:16px 20px;cursor:pointer;border-radius:4px;
+  -webkit-mask:radial-gradient(circle var(--n) at 0 50%,transparent 97%,#000) left/51% 100% no-repeat,radial-gradient(circle var(--n) at 100% 50%,transparent 97%,#000) right/51% 100% no-repeat;
+  mask:radial-gradient(circle var(--n) at 0 50%,transparent 97%,#000) left/51% 100% no-repeat,radial-gradient(circle var(--n) at 100% 50%,transparent 97%,#000) right/51% 100% no-repeat}
+.ticket b{display:block;font-size:26px;line-height:1.1;font-weight:800}
+.ticket input{position:absolute;opacity:0}
+.ticket:hover{background:#fff8e6}
+.ticket:has(input:checked){background:var(--gold)}
+.ticket:has(input:focus-visible){box-shadow:inset 0 0 0 3px var(--ink)}
+#worldTicket{grid-column:1/-1;display:flex;align-items:center;gap:20px;padding:12px 24px}
+#worldTicket svg{width:170px;flex:none}
+#worldTicket b{margin-bottom:2px}
+#worldTicket .map .land{fill:#1d5a55}#worldTicket .map .todo{opacity:.9}
+.map .land{fill:#8fb5a8}.map .route{fill:none;stroke:#cf4327;stroke-width:1.6}.map .todo{fill:none;stroke:#15191a;stroke-width:.8;stroke-dasharray:2 3;opacity:.55}
+.map .stop{fill:#15191a}.map .now{fill:#cf4327;stroke:#fff;stroke-width:1.5}
+#station{width:min(680px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);padding:0;overflow:auto}
+#station .art{background:#b5dadb;padding:14px 0 0}
+#station .art svg{display:block;height:clamp(110px,24vh,190px);margin:0 auto;max-width:100%}
+#station .body{padding:18px 26px 24px}
+#station h2{font-size:34px;margin:0}
+#station h3{margin:16px 0 4px;font-size:20px}
+#station p{margin:0;max-width:62ch}
+#station .where{font-size:18px;margin-bottom:12px}
+#station li{margin-bottom:6px;max-width:60ch}
+#station ul{margin:0 0 18px}
+#station .map{display:block;margin-bottom:18px;width:100%;background:#dcebe4;border-radius:4px}
+.stamps{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin:14px 0 24px}
+.stamp{background:var(--paper);color:var(--ink);border:0;border-radius:4px;padding:8px 8px 6px;text-align:center;font-weight:700;line-height:1.15}
+.stamp svg{display:block;width:100%;height:66px;margin-bottom:5px}
+.stamp:hover:not(:disabled){background:var(--gold)}
+.stamp:disabled{background:none;border:1px dashed var(--line);color:var(--paper);opacity:.75;min-height:60px}
+.go{display:flex;flex-wrap:wrap;gap:10px}
+input,textarea{background:var(--field-deep)}
+textarea{border:1px solid var(--line);border-radius:4px;padding:10px 12px;width:100%}
+label.f{display:block}
+label.f span{display:block;margin-bottom:4px}
+details{margin-top:20px;border-top:1px solid var(--line);padding-top:16px}
+summary{cursor:pointer;font-weight:700}
+textarea{min-height:120px;margin:8px 0;resize:vertical}
+.check{display:flex;gap:8px;align-items:center}
+.check input{width:20px;height:20px;accent-color:var(--gold)}
+#customMsg{min-height:1.4em;margin:8px 0;color:var(--gold)}
+
+.btn{background:var(--field-deep);border:2px solid var(--paper);border-radius:4px;padding:10px 18px;min-height:48px;font-weight:700;font-size:19px}
+.btn:hover:not(:disabled){background:var(--case)}
+.btn.main{background:var(--gold);border-color:var(--gold);color:var(--ink)}
+.btn.main:hover:not(:disabled){background:#ffc650;border-color:#ffc650}
+.btn:disabled{opacity:.38}
+
+/* game */
+#game{max-width:1320px;margin:0 auto;padding:16px 20px 28px;display:grid;gap:14px 28px;
+  grid-template-columns:min(38vw,480px,calc(100vh - 255px)) minmax(0,1fr);
+  grid-template-areas:"stats stats" "wheel board" "wheel status" "wheel actions" "wheel keys";
+  grid-template-rows:auto auto auto auto 1fr}
+#stats{grid-area:stats;display:flex;align-items:center;gap:8px 30px;background:var(--field-deep);border-radius:4px;padding:6px 16px;font-size:17px}
+#stats>div{white-space:nowrap}#sTix:empty{display:none}
+#stats b{font-size:25px;line-height:1.2;font-weight:800;font-variant-numeric:tabular-nums;margin-left:7px}
+#lamps{margin-left:auto;display:flex;align-items:center;gap:7px}
+#lamps i{width:17px;height:17px;border-radius:50%;background:#5fd08a;border:3px solid var(--case)}
+#lamps i.out{background:var(--red)}
+
+#boardWrap{grid-area:board}
+#cat{display:flex;justify-content:space-between;gap:12px;font-weight:800;font-size:19px;background:var(--gold);color:var(--ink);padding:3px 14px;border-radius:6px 6px 0 0}
+#cat span+span{font-weight:600;text-align:right}
+#board{background:var(--case);border-radius:0 0 6px 6px;padding:clamp(6px,1.2vw,14px);display:grid;grid-template-columns:repeat(13,1fr);gap:clamp(2px,.4vw,5px);container-type:inline-size;perspective:900px}
+.c{aspect-ratio:3/4;display:grid;place-items:center;font-weight:800;font-size:5.6cqw;line-height:1;border-radius:3px;position:relative;user-select:none}
+.c.l{background:var(--flap);background-image:linear-gradient(transparent 50%,var(--case) 50% calc(50% + 1px),transparent calc(50% + 1px))}
+.c.h{background-color:var(--flap-hidden)}
+.c.try{background-color:var(--flap-hidden);color:var(--ink)}
+.c.cur{outline:3px solid var(--gold);outline-offset:-1px}
+.c.flip{animation:flip .34s ease-out}
+@keyframes flip{from{transform:rotateX(-88deg);background-color:var(--gold)}to{transform:none}}
+#board.shake{animation:shake .35s}
+@keyframes shake{25%{transform:translateX(-7px)}50%{transform:translateX(6px)}75%{transform:translateX(-4px)}}
+
+#status{grid-area:status;font-size:22px;line-height:1.25;font-weight:600;min-height:2.5em;display:flex;align-items:center;text-wrap:pretty}
+#actions{grid-area:actions;display:flex;flex-wrap:wrap;gap:10px;min-height:48px}
+#actions .btn{padding-inline:13px;font-size:18px}
+#keys{grid-area:keys;display:grid;grid-template-columns:repeat(9,1fr);gap:6px;align-content:start}
+.k{background:var(--paper);color:var(--ink);border:0;border-radius:4px;min-height:44px;font-weight:800;font-size:21px;padding:0}
+.k.v{background:var(--sky)}
+.k:hover:not(:disabled){background:var(--gold)}
+.k:disabled{opacity:.42}
+.k.used{background:transparent;color:var(--paper);opacity:.3;text-decoration:line-through}
+
+#wheelWrap{grid-area:wheel;align-self:start;position:relative}
+#wheel{display:block;width:100%;height:auto;overflow:visible}
+#wheel.can{cursor:pointer}
+#wheel text{font-family:var(--cond);font-weight:800;font-stretch:condensed}
+
+#end{max-width:660px;margin:0 auto;padding:32px 20px}
+#end h2{font-size:clamp(38px,8vw,60px);line-height:1.02;margin:0 0 24px;font-weight:800;text-wrap:balance}
+#end ol{list-style:none;margin:0 0 28px;padding:0}
+#end li{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px dashed #9d9684;font-size:22px;font-variant-numeric:tabular-nums}
+#end li:last-child{border:0}
+#end .ticket{padding:14px 34px;cursor:default;--n:14px;margin-bottom:24px}
+#end .ticket:hover{background:var(--paper)}
+#end ol{margin:0}
+
+dialog{background:var(--paper);color:var(--ink);border:0;border-radius:6px;max-width:560px;padding:24px 28px;color-scheme:light}
+dialog::backdrop{background:rgba(10,20,20,.7)}
+dialog h2{margin:0 0 10px;font-size:30px;line-height:1.1}
+dialog li{margin-bottom:8px}
+dialog ul{padding-left:20px}
+dialog .btn{color:var(--ink)}
+
+@media (min-width:821px) and (max-height:830px){
+  body:not(.playing) #scene{--h:140px}
+  #setup{padding-top:18px}#setup h2{font-size:42px;margin-bottom:6px}#setup .lede{margin-bottom:14px;font-size:18px}fieldset{margin-bottom:14px}
+  #game{row-gap:9px;padding-top:10px;padding-bottom:10px}
+  .c{aspect-ratio:1/1}.k{min-height:36px}#actions .btn{min-height:44px;padding-block:6px}#actions{min-height:44px}
+  #status{min-height:1.6em;font-size:20px}
+}
+@media (max-width:820px){
+  header{padding:8px 12px;gap:6px}
+  header h1{font-size:19px}
+  .quiet{padding:6px 8px;font-size:15px;white-space:nowrap}
+  #game{padding:10px 12px 20px;gap:10px;grid-template-columns:minmax(0,1fr);grid-template-rows:none;
+    grid-template-areas:"stats" "board" "status" "wheel" "actions" "keys"}
+  #scene{--h:100px}
+  body.playing #wheelWrap{aspect-ratio:2.75/1}
+  #actions{gap:6px}#actions .btn{min-height:42px;padding:5px 8px;font-size:16px;flex:1 1 auto}
+  #station .body{padding:14px 16px 18px}
+  body.playing #scene{--h:72px}
+  #stats{padding:4px 9px;gap:0 9px;font-size:14px;flex-wrap:wrap}#stats b{font-size:19px;margin-left:4px}
+  #lamps{gap:3px}#lamps i{width:13px;height:13px;border-width:2px}
+  #lamps span{display:none}
+  #status{font-size:18px;min-height:2.4em}
+  /* only the top of the wheel shows on small screens */
+  #wheelWrap{width:min(100%,440px);aspect-ratio:2.3/1;overflow:hidden;justify-self:center}
+  #keys{gap:5px}
+}
+@media (max-width:460px){#cat{font-size:16px;padding:3px 9px}.ticket{padding:12px 16px}.ticket b{font-size:21px}fieldset{gap:8px}#worldTicket{padding:12px 16px;gap:12px}#worldTicket svg{width:110px}.ticket span{font-size:15px;line-height:1.2;display:block}}
+@media (prefers-reduced-motion:reduce){.c.flip,#board.shake,#train.off .loco,#train.new .car:first-child{animation:none}.puff{animation:none;opacity:.8}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Call That Letter</h1>
+  <button class="quiet" id="helpBtn">Help</button>
+  <button class="quiet" id="muteBtn">Sound on</button>
+  <button class="quiet" id="quitBtn" hidden>New game</button>
+</header>
+
+<div id="scene" aria-hidden="true">
+  <div class="hills"></div><div class="poles"></div>
+  <div class="stn" id="stnA"></div><div class="stn" id="stnB"></div>
+  <div class="ground"></div><div class="sleepers"></div><div class="rail"></div>
+  <div id="train"></div>
+</div>
+<canvas id="confetti" aria-hidden="true"></canvas>
+
+<main id="setup">
+  <h2>Spin the wheel. Call that letter.</h2>
+  <p class="lede">You're the driver. Solve the phrase at each station to collect miles and couple another carriage to your train.</p>
+  <form id="form">
+    <fieldset>
+      <legend>Pick your ticket</legend>
+      <label class="ticket"><input type="radio" name="mode" value="3" checked><b>3 stops</b><span>Quick trip</span></label>
+      <label class="ticket"><input type="radio" name="mode" value="5"><b>5 stops</b><span>Full journey</span></label>
+      <label class="ticket"><input type="radio" name="mode" value="0"><b>Endless</b><span>Ride until you say stop</span></label>
+      <label class="ticket" id="worldTicket"><input type="radio" name="mode" value="world"><span id="ticketMap"></span><span><b>Train Around the World</b>A new 12-stop route every time, drawn from 30 real stations</span></label>
+    </fieldset>
+    <div class="go"><button class="btn main">All aboard</button><button type="button" class="btn" id="resume" hidden></button><button type="button" class="btn" id="resumeWorld" hidden></button></div>
+  </form>
+  <details>
+    <summary id="passSum">Station passport</summary>
+    <p>Visit a station on Train Around the World to stamp it here, then tap a stamp to read its story again.</p>
+    <div class="stamps" id="passport"></div>
+  </details>
+  <details>
+    <summary>Add your own puzzles</summary>
+    <p>One per line, written as <b>Category: puzzle</b>. They are saved in this browser.</p>
+    <label class="f"><span>Your puzzles</span><textarea id="custom" placeholder="Family joke: Grandpa hid the remote again"></textarea></label>
+    <label class="check"><input type="checkbox" id="onlyCustom"> Use my puzzles first</label>
+    <p id="customMsg" role="status"></p>
+  </details>
+</main>
+
+<main id="game" hidden>
+  <div id="stats">
+    <div>This stop<b id="sRound"></b></div><div>Banked<b id="sTotal"></b></div><div id="sTix"></div>
+    <div id="lamps" role="img"></div>
+  </div>
+  <div id="wheelWrap"><svg id="wheel" viewBox="-220 -220 440 440" role="img" aria-label="Prize wheel"></svg></div>
+  <div id="boardWrap">
+    <div id="cat"><span id="catName"></span><span id="roundName"></span></div>
+    <div id="board" role="img"></div>
+  </div>
+  <div id="status" role="status" aria-live="polite"></div>
+  <div id="actions"></div>
+  <div id="keys"></div>
+</main>
+
+<main id="end" hidden>
+  <h2 id="endTitle"></h2>
+  <div class="ticket"><ol id="standings"></ol></div>
+  <div class="stamps" id="endStamps"></div>
+  <button class="btn main" id="again">Play again</button>
+</main>
+
+<dialog id="station" aria-labelledby="stName">
+  <div class="art" id="stArt"></div>
+  <div class="body">
+    <h2 id="stName"></h2><p class="where" id="stWhere"></p>
+    <h3>History</h3><p id="stHist"></p>
+    <h3>Fun facts</h3><ul id="stFacts"></ul>
+    <div id="stMap"></div>
+    <button class="btn main" id="stGo"></button>
+  </div>
+</dialog>
+
+<dialog id="help">
+  <h2>How to play</h2>
+  <ul>
+    <li><b>Spin</b>, then call a consonant. You earn the wheel's miles for every time it appears.</li>
+    <li><b>Buy a vowel</b> for 250 miles, however many times it appears.</li>
+    <li><b>Solve</b> by typing the missing letters straight onto the board.</li>
+    <li>The signal lamps show your <b>five chances</b> at each stop. A wrong letter, a wrong answer or a <b>missed stop</b> turns one red. Lose all five and you leave with nothing from that stop.</li>
+    <li><b>Skip</b> shows the answer and moves you on. You bank nothing at that stop.</li>
+    <li><b>Derailed</b> costs a lamp and wipes out your miles for the stop.</li>
+    <li><b>Ticket</b> pays 500 a letter and gives you a spare ticket, used automatically to save a lamp, except when you derail.</li>
+    <li>Solving banks your miles, always at least 1,000, and adds a carriage to your train.</li>
+    <li>On 3-stop and 5-stop trips, the last stop pays double, then you board the <b>Last Express</b>: pick four consonants and a vowel, then solve in 30 seconds for 5,000 miles.</li>
+    <li>On the <b>Endless</b> line, that happens every fifth stop. Your progress is saved after each stop, so you can come back to it.</li>
+    <li><b>Train Around the World</b> makes a new 12-stop route each time from 30 real stations, with ones you haven't visited first. Each phrase is about the station. <b>Read about the station</b> before you solve to look for clues. Progress is saved after every stop, and it ends with double miles and the Last Express.</li>
+  </ul>
+  <p>Keyboard: Space spins, letters call or type, Enter submits, Esc cancels.</p>
+  <form method="dialog"><button class="btn main">Got it</button></form>
+</dialog>
+
+<script>
+"use strict";
+/* ---------- Puzzles: edit or add freely. Lines wrap at 13 characters, 4 lines max. ---------- */
+const PUZZLES = {
+"Phrase":"better late than never|a blessing in disguise|once in a blue moon|the best of both worlds|actions speak louder than words|barking up the wrong tree|back to the drawing board|easier said than done|every cloud has a silver lining|hit the nail on the head|kill two birds with one stone|let sleeping dogs lie|out of the frying pan|the early bird catches the worm|when pigs fly|you can say that again|practice makes perfect|a picture is worth a thousand words|don't judge a book by its cover|curiosity killed the cat|two heads are better than one|good things come in threes",
+"Food and drink":"blueberry pancakes|grilled cheese sandwich|freshly squeezed orange juice|chicken noodle soup|spaghetti and meatballs|chocolate chip cookies|strawberry shortcake|hot buttered popcorn|scrambled eggs and toast|macaroni and cheese|banana split with extra cherries|garlic mashed potatoes|iced coffee with oat milk|sweet and sour chicken|warm apple pie|fish and chips",
+"Place":"the grand canyon|a crowded train station|new york city|mount kilimanjaro|the great barrier reef|a quiet country village|the local public library|rio de janeiro|the bottom of the ocean|sydney opera house|a mountain ski lodge|the eiffel tower|a roadside diner|niagara falls|the south pole|an abandoned lighthouse",
+"Around the house":"squeaky front door|junk drawer|bunk beds|laundry basket|kitchen table and chairs|remote control batteries|welcome mat|dishwasher detergent|cozy window seat|extra set of keys|vacuum cleaner|bathroom mirror|leaky garden hose|stack of old magazines",
+"What are you doing?":"walking the dog|building a sandcastle|waiting for the bus|learning to juggle|baking a birthday cake|planting tomatoes|singing in the shower|flying a kite|packing a suitcase|looking for my glasses|roasting marshmallows|taking a quick nap|riding a bicycle|untangling the headphones",
+"Animals":"hummingbird|bottlenose dolphin|a flock of flamingos|sleepy koala|galloping wild horses|duckbill platypus|baby penguins|a very hungry squirrel|emperor penguin|giant pacific octopus|busy bumblebees|snow leopard|prickly porcupine",
+"Job":"hot air balloon pilot|kindergarten teacher|lighthouse keeper|wedding photographer|brain surgeon|pastry chef|train conductor|marine biologist|stunt double|zookeeper|air traffic controller|professional dog walker",
+"Event":"surprise birthday party|family reunion|total solar eclipse|high school graduation|neighborhood yard sale|new year's eve countdown|summer music festival|backyard barbecue|opening night|championship parade|three-legged race",
+"Same letter":"big blue balloon|perfectly polished piano|seven silly sailors|wild winter weather|creamy carrot cake|friendly firefighters|dancing dinosaurs|terribly tangled twine|magnificent marble museum|rusty red railroad",
+"On the rails":"all aboard|window seat|the light at the end of the tunnel|next stop, grand central|steam locomotive|mind the gap|sleeper car|one-way ticket|runaway train|the little station by the sea|off the beaten track"
+};
+const COLS=13, ROWS=4, VOWELS="AEIOU", VOWEL_COST=250, ABC="ABCDEFGHIJKLMNOPQRSTUVWXYZ", CHANCES=5, BONUS=5000;
+const STATIONS=["Maple Junction","Copper Hill","Fern Hollow","Otter Bridge","Windmill Halt","Salt Harbor","Juniper Gap","Lantern Bay","Old Quarry","Foxglove","Three Pines","Kettle Creek","Bramble End","Pebble Cove","Starling Moor","Cider Mill","Thistle Down","Marble Falls","Heron Lake","Snowdrop Pass"];
+const D="DERAILED", M="MISSED STOP", T="TICKET 500";
+const WEDGES=[500,D,300,700,450,600,350,T,800,300,550,M,400,650,300,900,D,2500,350,500,300,600,450,750];
+const $=id=>document.getElementById(id);
+const fmt=n=>n.toLocaleString("en-US");
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const rand=a=>a[Math.floor(Math.random()*a.length)];
+const calm=matchMedia("(prefers-reduced-motion:reduce)");
+// Storage keys keep their original prefix so puzzles saved in the first version carry over.
+const store={get(k,d){try{const v=localStorage.getItem("whistlestop."+k);return v===null?d:JSON.parse(v)}catch(e){return d}},
+  set(k,v){try{localStorage.setItem("whistlestop."+k,JSON.stringify(v))}catch(e){}}};
+
+/* ---------- Sound (synthesised, no audio files) ---------- */
+let muted=store.get("muted",false), ac=null;
+function tone(f,dur=.12,type="triangle",vol=.16,at=0){
+  if(muted) return;
+  try{
+    ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+    if(ac.state==="suspended") ac.resume();
+    const t=ac.currentTime+at,o=ac.createOscillator(),g=ac.createGain();
+    o.type=type;o.frequency.value=f;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+    o.connect(g).connect(ac.destination);o.start(t);o.stop(t+dur);
+  }catch(e){}
+}
+const sfx={
+  tick:()=>tone(950,.03,"square",.05), ding:()=>{tone(880,.35);tone(1320,.35,"sine",.09)},
+  miss:()=>{tone(165,.35,"sawtooth",.1);tone(155,.35,"sawtooth",.1)},
+  derail:()=>[392,330,262,175].forEach((f,i)=>tone(f,.3,"sawtooth",.09,i*.15)),
+  whistle:()=>[0,.32].forEach((a,i)=>[622,740,932].forEach(f=>tone(f,i?.75:.24,"triangle",.09,a))),
+  win:()=>[523,659,784,1047,784,1047].forEach((f,i)=>tone(f,.3,"triangle",.14,i*.13))
+};
+
+/* ---------- Wheel ---------- */
+let angle=0;
+(function drawWheel(){
+  const R=205, step=360/WEDGES.length, pt=(r,d)=>{const a=(d-90)*Math.PI/180;return (r*Math.cos(a)).toFixed(2)+" "+(r*Math.sin(a)).toFixed(2)};
+  const pal=[["#cf4327","#fff"],["#8cc5d3","#15191a"],["#2b7a71","#fff"],["#e88f4a","#15191a"]];
+  let s='<circle r="218" fill="#15191a"/><circle r="211" fill="none" stroke="#98a5a4" stroke-width="5"/><g id="rot">';
+  WEDGES.forEach((w,i)=>{
+    let [bg,fg]=pal[i%4];
+    if(w===D)[bg,fg]=["#15191a","#fff"]; if(w===M)[bg,fg]=["#f5ecd6","#15191a"];
+    if(w===T||w===2500)[bg,fg]=["#f0b02e","#15191a"];
+    const a=i*step;
+    s+=`<path d="M0 0L${pt(R,a-step/2)}A${R} ${R} 0 0 1 ${pt(R,a+step/2)}Z" fill="${bg}" stroke="#15191a" stroke-width="1.5"/>`;
+    s+=`<text transform="rotate(${a-90}) translate(${R-24} 0)" text-anchor="end" dominant-baseline="central" font-size="${typeof w==="number"?28:18}" fill="${fg}">${w}</text>`;
+  });
+  s+='</g><circle r="54" fill="#15191a"/><circle r="48" fill="none" stroke="#98a5a4" stroke-width="4"/>'+
+     '<g id="face"><rect x="-24" y="22" width="48" height="9" rx="2" fill="#cf4327"/><path d="M-20 32H20L28 42H-28Z" fill="#98a5a4"/><path d="M-9 -40H9L6 -24H-6Z" fill="#98a5a4"/><circle r="25" fill="#2d3436" stroke="#f0b02e" stroke-width="3"/><circle cy="-7" r="8" fill="#ffe9a8"/><circle cx="-18" cy="26" r="5" fill="#f5ecd6"/><circle cx="18" cy="26" r="5" fill="#f5ecd6"/></g>'+
+     '<text id="hub" text-anchor="middle" dominant-baseline="central" font-size="38" fill="#f5ecd6"></text>'+
+     '<path d="M-14 -219H14L0 -186Z" fill="#f5ecd6" stroke="#15191a" stroke-width="3" stroke-linejoin="round"/>';
+  $("wheel").innerHTML=s;
+})();
+const wedgeAt=a=>{const st=360/WEDGES.length;return Math.floor((((-a+st/2)%360)+360)%360/st)};
+const setAngle=a=>{angle=a;$("rot").setAttribute("transform",`rotate(${a})`)};
+function spinWheel(){
+  const from=angle, dist=(calm.matches?0:1080)+Math.random()*360+(calm.matches?60:360), dur=calm.matches?700:4200;
+  return new Promise(res=>{
+    let t0=null,last=wedgeAt(from);
+    (function frame(t){
+      if(t0===null)t0=t;
+      const p=Math.min(1,(t-t0)/dur); setAngle(from+dist*(1-Math.pow(1-p,3)));
+      const w=wedgeAt(angle); if(w!==last){last=w;sfx.tick()}
+      if(p<1)requestAnimationFrame(frame); else {setAngle(angle%360);res(WEDGES[wedgeAt(angle)])}
+    })(performance.now());
+  });
+}
+
+/* ---------- Puzzle helpers ---------- */
+const clean=s=>s.toUpperCase().replace(/[‘’]/g,"'").replace(/\s+/g," ").trim();
+function layout(text){           // returns array of lines, or null if it can't fit
+  const fit=width=>{
+    const lines=[""];
+    for(const w of text.split(" ")){
+      if(w.length>width) return null;
+      const cur=lines[lines.length-1], next=cur?cur+" "+w:w;
+      if(next.length<=width) lines[lines.length-1]=next; else lines.push(w);
+    }
+    return lines.length<=ROWS?lines:null;
+  };
+  const best=fit(COLS); if(!best) return null;
+  let out=best;                  // same number of lines, but as even as possible
+  for(let w=COLS-1;w>3;w--){const l=fit(w); if(!l||l.length>best.length)break; out=l}
+  return out;
+}
+const BUILTIN=Object.entries(PUZZLES).flatMap(([cat,s])=>s.split("|").map(p=>({cat,text:clean(p)})));
+function parseCustom(raw){
+  const good=[],bad=[];
+  raw.split("\n").forEach((line,i)=>{
+    if(!line.trim())return;
+    const k=line.indexOf(":"), cat=k>0?line.slice(0,k).trim():"Your puzzle", text=clean(k>0?line.slice(k+1):line);
+    /[A-Z]/.test(text)&&/^[A-Z0-9 '&,.!?-]+$/.test(text)&&layout(text)?good.push({cat,text}):bad.push(i+1);
+  });
+  return {good,bad};
+}
+function pickWorld(W){              // favour whichever of the station's phrases wasn't used last time
+  const last=store.get("worldSeen",{}), opts=W.p.split("|").map(clean), text=rand(opts.filter(t=>t!==last[W.city]));
+  last[W.city]=text;store.set("worldSeen",last);return {cat:`${W.city}, ${W.land}`,text};
+}
+function pickPuzzle(used){
+  const custom=parseCustom($("custom").value).good, seen=store.get("seen",[]);
+  const from=a=>{const f=a.filter(p=>!used.has(p.text)), fresh=f.filter(p=>!seen.includes(p.text));return fresh.length?rand(fresh):f.length?rand(f):null};
+  let p=$("onlyCustom").checked?from(custom)||from(BUILTIN):from([...custom,...BUILTIN]);
+  if(!p){used.clear();p=rand(BUILTIN)}          // everything played: start the pack again
+  used.add(p.text);
+  let s=[...seen.filter(t=>t!==p.text),p.text]; if(s.length>BUILTIN.length*.8) s=s.slice(-Math.floor(BUILTIN.length*.4));
+  store.set("seen",s); return p;
+}
+
+/* ---------- Train Around the World: real stations. Facts checked December 2026.
+   Keep the order: saved passports refer to stations by position. New ones go at the end, with a drawing in ART. ---------- */
+const WORLD=[
+{name:"St Pancras",city:"London",land:"England",at:[-.1,51.5],p:"st pancras international|beer barrels in the basement",
+ h:"St Pancras opened in 1868 as the London terminus of the Midland Railway. William Henry Barlow's train shed spans 240 feet with no pillars, and it was the largest single-span roof in the world when it was finished. George Gilbert Scott's red-brick hotel followed in 1873.",
+ f:["The lower level was built to store beer from Burton, so its columns were spaced to fit beer barrels.","It was nearly demolished in the 1960s. Poet John Betjeman helped lead the campaign that saved it, and his statue now stands upstairs.","Queen Elizabeth II reopened it in November 2007, and Eurostar trains moved in eight days later."]},
+{name:"Antwerp Central",city:"Antwerp",land:"Belgium",at:[4.4,51.2],p:"the railroad cathedral|trains on three levels",
+ h:"Built between 1895 and 1905, this station pairs Louis Delacenserie's domed stone hall with a huge iron and glass train shed by engineer Clément Van Bogaert. The shed was badly damaged by V-2 rockets in the Second World War but stayed standing.",
+ f:["Locals call it the “spoorwegkathedraal”, or railroad cathedral.","Trains run on three levels, one above the other. The deepest is 18 metres below the street.","The wartime damage left a wave in the train shed's roof that you can still see."]},
+{name:"Gare de Lyon",city:"Paris",land:"France",at:[2.4,48.8],p:"dinner on the blue train|a clock tower by the tracks",
+ h:"Trains have left from this site since 1849. The present building, with its landmark clock tower, was designed by Marius Toudoire. It was created for the 1900 World's Fair and inaugurated by President Émile Loubet in April 1901. It is the third station to stand here.",
+ f:["Despite its name, it isn't in Lyon. It is named after the city its trains head for.","Its lavishly painted restaurant, Le Train Bleu, has been serving travellers since 1901.","It appears in the films Mr. Bean's Holiday and The Tourist."]},
+{name:"Atocha",city:"Madrid",land:"Spain",at:[-3.7,40.4],p:"a tropical garden indoors|palm trees by the platforms",
+ h:"Madrid's first railway station opened here in 1851. After a fire, it was rebuilt by Alberto de Palacio, a collaborator of Gustave Eiffel, and reopened in 1892. A century later, high-speed trains moved into a new terminal next door and the old hall was given a new life.",
+ f:["The old train hall is now an indoor tropical garden covering 4,000 square metres.","About 7,000 plants grow there, some nearly tall enough to touch the roof.","Its ponds became so crowded with turtles that they were moved to a wildlife park in 2018."]},
+{name:"Sirkeci",city:"Istanbul",land:"Türkiye",at:[29,41],p:"riding the orient express|whirling dervishes",
+ h:"Sirkeci opened in November 1890, replacing a temporary station from the 1870s. Its Prussian architect, August Jasmund, had been sent to Istanbul to study Ottoman architecture, and he blended those ideas into the design. It became famous as the eastern end of the Orient Express.",
+ f:["The direct Orient Express service between Paris and Istanbul ran until May 1977.","When new, the station was lit by gas and warmed by large tile stoves made in Austria.","Visitors can watch Mevlevi dervish ceremonies inside the station."]},
+{name:"Maputo Central",city:"Maputo",land:"Mozambique",at:[32.6,-25.97],p:"a dome eiffel didn't design|old engines on display",
+ h:"Work on this Beaux-Arts station began in 1908, when Mozambique was under Portuguese rule. It opened on 19 March 1910, and the grand facade and dome were completed in 1916. It replaced an earlier wooden station.",
+ f:["The dome is often credited to Gustave Eiffel. It was actually designed by José Ferreira da Costa and built by a Johannesburg firm.","A railway museum opened inside in 2015, with historic trains on display.","It is still a working station, and it also hosts concerts and events."]},
+{name:"Chhatrapati Shivaji Maharaj Terminus",city:"Mumbai",land:"India",at:[72.8,18.9],p:"victoria terminus|a lion and a tiger at the gate",
+ h:"Designed by Frederick William Stevens, this station took about ten years to build from 1878. It opened as Victoria Terminus, was renamed in 1996 to honour the Maratha ruler Shivaji, and became a UNESCO World Heritage Site in 2004.",
+ f:["A stone lion for Britain and a tiger for India guard the entrance gates.","The figure on top of the dome represents Progress. People often mistake her for Queen Victoria.","The “Jai Ho” dance in Slumdog Millionaire was filmed here."]},
+{name:"Tokyo Station",city:"Tokyo",land:"Japan",at:[139.8,35.7],p:"bullet train to osaka|twin domes rebuilt",
+ h:"Tatsuno Kingo's red-brick station opened in December 1914. An air raid in May 1945 destroyed its domes and most of the top floor, and it was patched up with plain, angular roofs. A five-year restoration brought the original domes back in 2012.",
+ f:["The world's first bullet train line, to Osaka, opened from here on 1 October 1964.","More than 4,000 trains arrive and depart each day, the most of any station in Japan.","The mall underneath has a whole “Ramen Street”, and there is an art gallery in the north dome."]},
+{name:"Flinders Street",city:"Melbourne",land:"Australia",at:[145,-37.8],p:"meet me under the clocks|an abandoned ballroom",
+ h:"Trains have run from this corner of Melbourne since September 1854, when the station was a set of timber sheds. The domed building was designed by James Fawcett and H.P.C. Ashworth, who won a competition in 1900, and it was completed around 1910.",
+ f:["“I'll meet you under the clocks” is a Melbourne saying. When the clocks were removed in 1983, public outcry reversed the decision within a day.","There is a long-disused ballroom on the top floor.","A popular myth says its plans were swapped by mistake with Mumbai's Victoria Terminus."]},
+{name:"Dunedin Station",city:"Dunedin",land:"New Zealand",at:[170.5,-45.9],p:"gingerbread george|a catwalk on the platform",
+ h:"Opened in 1906, Dunedin's station was once the busiest in New Zealand, handling up to 100 trains a day. George Troup designed it in dark basalt with pale Oamaru stone trim, a look that earned him the nickname “Gingerbread George”.",
+ f:["The booking hall floor is a mosaic of almost 750,000 Minton tiles.","Its main platform has doubled as a fashion runway, reputedly the longest in the world.","In 2013 a local baker made a gingerbread copy of it 1.5 metres long."]},
+{name:"Luz Station",city:"São Paulo",land:"Brazil",at:[-46.6,-23.5],p:"museum of the portuguese language|a station shipped from britain",
+ h:"There has been a station at Luz since 1867. Today's building, designed by British architect Charles Henry Driver for the São Paulo Railway, opened on 1 March 1901. It was rebuilt with an extra floor after a fire in 1946.",
+ f:["Much of its building material was shipped across the Atlantic from Britain.","It has been home to the Museum of the Portuguese Language since 2006.","After a second major fire in 2015, the museum was restored and reopened in 2021."]},
+{name:"Grand Central Terminal",city:"New York",land:"United States",at:[-74,40.75],p:"the whispering gallery|stars painted backwards",
+ h:"Grand Central opened on 2 February 1913 after ten years of construction. In the 1970s its owners planned to build a tower over it. Campaigners including Jacqueline Kennedy Onassis fought back, and in 1978 the US Supreme Court upheld the city's right to protect it.",
+ f:["The stars on the main ceiling are backwards. A commuter pointed it out in 1913.","Near the Oyster Bar, a whisper in one corner can be heard in the corner diagonally opposite.","It holds the Guinness record for the most platforms, and it had a private track used by President Franklin D. Roosevelt."]},
+{name:"Edinburgh Waverley",city:"Edinburgh",land:"Scotland",at:[-3.2,55.95],p:"a clock three minutes fast|named after a novel",
+ h:"The first station here opened in June 1846. Rival railways soon built stations side by side, so in the 1860s the North British Railway bought them all, knocked them down and built one large station in their place.",
+ f:["It is named after Sir Walter Scott's Waverley novels.","The clock on the Balmoral Hotel next door runs three minutes fast so that people don't miss their trains. It is traditionally put right only on New Year's Eve.","A legal agreement stops the station growing taller, to protect the view of Arthur's Seat from Princes Street."]},
+{name:"Amsterdam Centraal",city:"Amsterdam",land:"Netherlands",at:[4.9,52.4],p:"built on wooden piles|parking for bicycles",
+ h:"Opened on 15 October 1889, Amsterdam's main station was built on three artificial islands in the IJ, the water north of the old city. Pierre Cuypers was the principal architect, working with railway engineers on the structure.",
+ f:["The station stands on 8,687 wooden piles.","It has a royal waiting room for the Dutch monarch that is still in use.","A garage for 7,000 bicycles opened in front of the station in 2023."]},
+{name:"São Bento",city:"Porto",land:"Portugal",at:[-8.6,41.1],p:"twenty thousand blue tiles|the last nun of the convent",
+ h:"São Bento opened in 1916 on the site of a Benedictine convent founded in the 1500s. The convent was demolished in 1892, the year its last nun died. Architect José Marques da Silva gave the station a French Beaux-Arts look.",
+ f:["The entrance hall is covered with about 20,000 painted tiles.","Artist Jorge Colaço designed the tile pictures, which show battles, royal processions and life in the countryside.","Trains reached the site in 1896, twenty years before the building was opened."]},
+{name:"Milano Centrale",city:"Milan",land:"Italy",at:[9.2,45.5],p:"giant steel canopies|life in motion",
+ h:"The first stone was laid in 1906, but Ulisse Stacchini's huge station didn't open until 1 July 1931, under Mussolini's government. During the Second World War, trains carrying people to Nazi camps left from a hidden platform below. A memorial opened there in 2013.",
+ f:["Its facade is 200 metres wide, and its vault rises 72 metres.","Steel canopies 341 metres long cover the platforms.","The architect entered the 1912 design contest under the motto “In Motu Vita”, Latin for “life in motion”."]},
+{name:"Leipzig Hauptbahnhof",city:"Leipzig",land:"Germany",at:[12.4,51.35],p:"two matching entrance halls|old locomotives on show",
+ h:"Two railway companies, one Saxon and one Prussian, shared this station when it was completed in December 1915. Bombing in July 1944 brought down the concourse roof, and full restoration took until 1965.",
+ f:["Each railway company had its own domed entrance hall, and the two are identical.","By floor area, it is described as Europe's largest railway station.","Historic locomotives are on display at track 24."]},
+{name:"Keleti",city:"Budapest",land:"Hungary",at:[19.1,47.5],p:"steam pioneers in stone|the eastern station",
+ h:"Budapest's grand eastern terminus was built between 1881 and 1884 to designs by Gyula Rochlitz and János Feketeházy. It served trains to eastern Hungary, Transylvania and the Balkans.",
+ f:["“Keleti” simply means “eastern”.","Statues of steam pioneers James Watt and George Stephenson stand on the front of the building.","The film Mission: Impossible – Ghost Protocol opens here."]},
+{name:"Helsinki Central",city:"Helsinki",land:"Finland",at:[24.9,60.2],p:"four stone lantern bearers|a lounge for the president",
+ h:"Helsinki's first station opened in 1862. The granite building that replaced it was designed by Eliel Saarinen, who won a competition and then reworked his plans. It was inaugurated on 5 March 1919.",
+ f:["Four giant stone men hold glowing round lanterns beside the main entrance.","The Stone Men are so popular that they star in the national railway's adverts.","There is a private waiting lounge for the President of Finland, with furniture designed by Saarinen."]},
+{name:"Ramses Station",city:"Cairo",land:"Egypt",at:[31.2,30.1],p:"a pharaoh in the square|the iron gate",
+ h:"Cairo's main station opened in 1856 as the end of the line from Alexandria. The present building dates from 1892. In 1923 Huda Sha'arawi publicly removed her veil here, a landmark moment for Egyptian feminism.",
+ f:["It shares its name with the pharaoh Ramses II, whose giant statue stood in the square outside from 1955.","The statue was moved out in 2006 and now stands in the Grand Egyptian Museum.","The classic 1958 film Cairo Station was shot here. Its original title, The Iron Gate, is a popular name for the station."]},
+{name:"Lahore Junction",city:"Lahore",land:"Pakistan",at:[74.3,31.6],p:"a station built like a fortress|turrets and thick walls",
+ h:"Lahore's station was built in 1859 and 1860, during British rule and soon after the uprising of 1857. Mian Mohammad Sultan Chughtai, a former Mughal official, was the builder.",
+ f:["It was designed to double as a fortress, with thick walls and turrets.","Openings in the walls were meant for guns and cannon.","It is described as the busiest station in Pakistan."]},
+{name:"Howrah Junction",city:"Kolkata",land:"India",at:[88.3,22.6],p:"a metro under the river|the fairy queen",
+ h:"Howrah stands across the Hooghly River from central Kolkata. Its first public train ran on 15 August 1854. The present building, designed by British architect Halsey Ricardo, opened in December 1905.",
+ f:["About a million people use the station every day.","The Fairy Queen, one of the world's oldest working steam locomotives, was displayed here from 1909 to 1943.","The metro station here is India's deepest, and its trains cross to the city through the country's first underwater metro tunnel."]},
+{name:"Hua Lamphong",city:"Bangkok",land:"Thailand",at:[100.5,13.7],p:"stained glass windows|a hotel inside the station",
+ h:"Bangkok's old main station opened on 25 June 1916 after six years of work. Italian architects Mario Tamagno and Annibale Rigotti designed it in a Neo-Renaissance style. Most long-distance trains moved to a new terminal in January 2023, but local trains still call.",
+ f:["The hall has wooden ceilings and stained glass windows.","A ten-room hotel operated inside the station from 1927 to 1969.","“Hua Lamphong” began as a nickname taken from a nearby canal and road."]},
+{name:"Kuala Lumpur Station",city:"Kuala Lumpur",land:"Malaysia",at:[101.7,3.1],p:"domes on every corner|a palace for trains",
+ h:"This white, palace-like station opened in 1910 and was completed in 1917. Architect Arthur Benison Hubback mixed Moorish, Mughal and Western styles. It was the city's main station until KL Sentral took over in 2001.",
+ f:["The small domed pavilions along the roof are called chhatris.","The city's first station, from 1886, was made of wood with a palm-leaf roof.","The building once had its own hotel, which had 170 rooms in the 1990s."]},
+{name:"Old Seoul Station",city:"Seoul",land:"South Korea",at:[127,37.55],p:"a station turned art space|high speed trains next door",
+ h:"Seoul's station began in 1900 as a small wooden building. The red-brick station with its central dome was completed in 1925, during Japanese rule. A new terminal opened beside it in 2004, just as high-speed KTX trains arrived.",
+ f:["The old station is now an arts centre called Culture Station Seoul 284.","The number 284 comes from its listing as Historic Site No. 284.","The original wooden station covered just 33 square metres."]},
+{name:"Vladivostok Station",city:"Vladivostok",land:"Russia",at:[131.9,43.1],p:"the end of the line|nine thousand kilometers",
+ h:"The future Tsar Nicholas II was present when the first stone was laid here in May 1891, and the station opened in 1893. It was enlarged between 1910 and 1912 to resemble Moscow's Yaroslavsky station, at the other end of the Trans-Siberian Railway.",
+ f:["A marker shows the distance from Moscow: 9,288 kilometres.","The stations at the two ends of the Trans-Siberian were made to match.","Its original floor tiles, made in Japan, are still well preserved."]},
+{name:"Central Station",city:"Sydney",land:"Australia",at:[151.2,-33.9],p:"unfinished ghost platforms|a bullet hole in the marble",
+ h:"Sydney's main station opened on 4 August 1906, designed by government architect Walter Liberty Vernon. It stands on the site of the old Devonshire Street Cemetery, whose graves were moved to make way for it. The clock tower was added in 1921.",
+ f:["Platforms 26 and 27 were never finished. They are known as the ghost platforms.","A small bullet hole near platform 1 is left over from a soldiers' riot in 1916.","The metro escalators, opened in 2024, are 45 metres long, the longest in the southern hemisphere."]},
+{name:"Union Station",city:"Toronto",land:"Canada",at:[-79.4,43.65],p:"a ticket valid for all time|seven years without a train",
+ h:"The building was finished in 1920, but it sat waiting for seven years until its tracks were ready. Edward, Prince of Wales, finally opened it on 6 August 1927.",
+ f:["The Prince was given the station's first ticket, marked “valid for all time”.","Names of Canadian destinations are carved around the walls of the Great Hall.","The 22 columns along the front weigh 75 tons each."]},
+{name:"Union Station",city:"Los Angeles",land:"United States",at:[-118.2,34.05],p:"last of the great stations|a ceiling that looks like wood",
+ h:"Opened in May 1939, Union Station was designed by father and son John and Donald Parkinson. It blends Art Deco with Spanish Mission style. The city's original Chinatown was demolished to make room for it.",
+ f:["It is nicknamed the “Last of the Great Railway Stations” built in the United States.","The waiting room ceiling looks like wood, but it is made of steel.","It played a police station in the film Blade Runner."]},
+{name:"Retiro Mitre",city:"Buenos Aires",land:"Argentina",at:[-58.4,-34.6],p:"steel made in liverpool|shipped piece by piece",
+ h:"Retiro opened on 1 August 1915 after six years of construction for the Central Argentine Railway. British architects Eustace and Roger Conder and Sydney Follett designed it in the Edwardian style.",
+ f:["Its steel frame was made in Liverpool, England, and put back together in Argentina.","The city's tourist office says the building materials were brought from Britain piece by piece.","It is a National Historic Monument, and it is still a busy commuter terminal."]}
+];
+const LAND="0019g0vv0000o3s1g0 001ungfu00025vvoo0 hvviv67o01vbtvvvvv 0vvvv671g7fvvvvvvv 3tvvgc000f7vvvvvug 007vsf0006vvvvvu1g 003vvvg01fvvvvvvh0 001vvuo01vvvvvvvg0 001vvu000torvvvug0 001vvg0030nrvvvo00 000vvg000s1vvvv100 000fv0003uhvvvv000 000fh0007vvrvvv000 0007g000fvuu7vu000 0001k000fvuu3rs000 0000e000fvvc31o000 00002400fvvg108000 00000v007vvs000800 00000fo007vo01i000 00000vo007vg00m000 00000vv003v0000hg0 00000vvg03v00021o0 00000fvg03v00002g0 00000fv003v8000eg0 000007v003u8000vo0 000007s001u8003vs0 000007s001s0001vs0 000007o000o0001rs0 000007g000000000s2 000006000000000000 000006000000000004 00000e000000000000 00000c000000000000 000000000000000000";
+const MX=lon=>lon+180, MY=lat=>80-lat;
+const LANDPATH=(()=>{let d="";LAND.split(" ").forEach((row,j)=>[...row].map(c=>parseInt(c,32).toString(2).padStart(5,"0")).join("").split("").forEach((b,i)=>{if(b==="1")d+=`M${i*4+.6} ${4+j*4}a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0`}));return d})();
+function mapSvg(route,cur){        // route: station numbers in order; cur: position along it, or -1 for dots only
+  let x=null;
+  const pts=route.map(n=>{const m=MX(WORLD[n].at[0]);x=x===null?m:x+((m-x)%360+540)%360-180;return [x,MY(WORLD[n].at[1])]});
+  // lines that cross the Pacific are drawn again one world-width over, so they leave one edge and enter the other
+  const all=(cls,a)=>a.length>1?`<path class="${cls}" d="${[-720,-360,0,360,720].map(o=>"M"+a.map(p=>(p[0]+o).toFixed(1)+" "+p[1]).join("L")).join("")}"/>`:"";
+  const dot=(p,c,r)=>`<circle class="${c}" cx="${((p[0]%360+360)%360).toFixed(1)}" cy="${p[1]}" r="${r}"/>`;
+  return `<svg class="map" viewBox="0 0 360 138" role="img" aria-label="World map of the route"><path class="land" d="${LANDPATH}"/>${cur<0?"":all("todo",pts.slice(cur))+all("route",pts.slice(0,cur+1))}${pts.map((p,i)=>i===cur?"":dot(p,"stop",2.2)).join("")}${cur>=0?dot(pts[cur],"now",4.5):""}</svg>`;
+}
+const TRIP=12;                     // stops per trip
+function milesBetween(a,b){
+  const R=Math.PI/180,[x1,y1]=WORLD[a].at,[x2,y2]=WORLD[b].at;
+  return Math.acos(Math.min(1,Math.sin(y1*R)*Math.sin(y2*R)+Math.cos(y1*R)*Math.cos(y2*R)*Math.cos((x1-x2)*R)));
+}
+function planRoute(){              // a new trip each time: unvisited stations first, random start, then on to somewhere nearby
+  const mix=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+  const got=stamps(), every=mix(WORLD.map((_,i)=>i));
+  const left=[...every.filter(i=>!got.includes(i)),...every.filter(i=>got.includes(i))].slice(0,TRIP);
+  const last=store.get("lastStart",-1), route=[rand(left.filter(i=>i!==last))];
+  store.set("lastStart",route[0]);left.splice(left.indexOf(route[0]),1);
+  while(left.length){
+    const at=route[route.length-1], n=rand(left.sort((a,b)=>milesBetween(at,a)-milesBetween(at,b)).slice(0,3));
+    route.push(n);left.splice(left.indexOf(n),1);
+  }
+  return route;
+}
+/* simple flat drawings of each building, 176 x 88 */
+const ART=(()=>{
+  const B=(x,y,w,h,f)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}"/>`,
+    dome=(c,y,r,h,f)=>`<path d="M${c-r} ${y}C${c-r} ${y-h*1.25} ${c+r} ${y-h*1.25} ${c+r} ${y}Z" fill="${f}"/>`,
+    tri=(x,y,w,h,f)=>`<path d="M${x} ${y}L${x+w/2} ${y-h}L${x+w} ${y}Z" fill="${f}"/>`,
+    clock=(x,y,r)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="#15191a" stroke-width="1"/><path d="M${x} ${y-r*.65}V${y}H${x+r*.5}" fill="none" stroke="#15191a"/>`,
+    arch=(x,y,w,h,f)=>`<path d="M${x} ${y+h}V${y+w/2}a${w/2} ${w/2} 0 0 1 ${w} 0V${y+h}Z" fill="${f}"/>`,
+    row=(x,n,gap,fn)=>Array.from({length:n},(_,i)=>fn(x+i*gap)).join(""), G="#33474a", Y="#ffe9a8";
+  return [
+   // St Pancras
+   arch(4,30,84,58,"#6f8f95")+row(12,7,11,x=>B(x,38,1.5,50,"#dfe8e8"))+B(4,54,84,3,"#dfe8e8")+B(80,40,92,48,"#a8452f")+tri(80,40,46,16,G)+tri(126,40,20,14,G)+B(80,58,92,2,"#e8c9a0")+row(85,6,9,x=>arch(x,44,5,11,Y))+row(85,6,9,x=>arch(x,64,6,16,"#4a2018"))+B(142,16,24,72,"#a8452f")+tri(142,16,24,16,G)+clock(154,27,7)+arch(149,42,10,20,Y)+B(142,38,24,2,"#e8c9a0"),
+   // Antwerp
+   B(12,46,152,42,"#d8c7a3")+B(50,28,76,60,"#e3d4b3")+B(60,20,56,10,"#c9b58c")+dome(88,21,27,17,"#6f8088")+B(86,2,4,6,"#c9a227")+arch(66,36,44,52,"#5b6f78")+row(74,4,9,x=>B(x,42,1.5,46,"#e3d4b3"))+B(66,60,44,2,"#e3d4b3")+B(38,24,12,64,"#d8c7a3")+dome(44,24,7,10,"#6f8088")+B(126,24,12,64,"#d8c7a3")+dome(132,24,7,10,"#6f8088")+row(16,2,11,x=>arch(x,56,8,26,G))+row(141,2,11,x=>arch(x,56,8,26,G)),
+   // Gare de Lyon
+   B(4,40,140,48,"#ecdfc3")+`<path d="M4 40L10 28H138L144 40Z" fill="#6f7f8a"/>`+row(10,7,19,x=>arch(x,50,14,38,G))+row(10,7,19,x=>B(x+3,31,8,7,Y))+B(4,45,140,2,"#c9b58c")+B(142,18,26,70,"#e3d4b3")+B(139,16,32,4,"#c9b58c")+dome(155,16,13,12,"#6f7f8a")+B(153.5,1,3,5,"#c9a227")+clock(155,32,9)+arch(149,50,12,30,G),
+   // Atocha
+   B(8,44,160,44,"#a8452f")+`<path d="M34 50Q88 -28 142 50V88H34Z" fill="#8fc0c4"/><path d="M34 50Q88 -28 142 50" fill="none" stroke="#3a4a50" stroke-width="5"/>`+row(46,8,12,x=>B(x,30,1.5,58,"#3a4a50"))+B(34,50,108,2,"#3a4a50")+[60,88,116].map((x,i)=>B(x-1,58-i%2*6,3,30+i%2*6,"#6b4a2c")+`<path d="M${x} ${60-i%2*6}q-14 -10 -17 3q9 -6 17 -1q-2 -14 5 -15q-1 9 -3 14q12 -8 16 4q-9 -5 -18 -5Z" fill="#2f8a52"/>`).join("")+B(8,38,20,50,"#8f3826")+B(148,38,20,50,"#8f3826")+row(13,1,1,x=>arch(x,52,10,20,Y))+row(153,1,1,x=>arch(x,52,10,20,Y)),
+   // Sirkeci
+   B(6,46,164,42,"#d98b74")+B(56,24,64,64,"#e0997f")+[0,1,2,3].map(i=>B(6,52+i*10,164,2.5,"#f5ecd6")).join("")+`<circle cx="88" cy="38" r="9" fill="#35618a" stroke="#f5ecd6" stroke-width="2.5"/><path d="M88 29V47M79 38H97M82 32L94 44M94 32L82 44" stroke="#f5ecd6"/>`+arch(77,54,22,34,"#4a2f28")+B(44,14,13,74,"#e0997f")+dome(50.5,14,8,11,"#5a7a72")+B(119,14,13,74,"#e0997f")+dome(125.5,14,8,11,"#5a7a72")+row(12,3,11,x=>arch(x,60,7,20,"#35618a"))+row(136,3,11,x=>arch(x,60,7,20,"#35618a")),
+   // Maputo
+   B(4,42,168,46,"#8fb58c")+B(4,40,168,3,"#fff")+B(4,63,168,2.5,"#fff")+row(9,5,11,x=>arch(x,47,7,14,G)+arch(x,69,7,19,G))+row(116,5,11,x=>arch(x,47,7,14,G)+arch(x,69,7,19,G))+B(64,26,48,62,"#9fc49b")+`<path d="M61 27Q88 14 115 27Z" fill="#fff"/>`+arch(74,38,28,50,G)+B(60,24,6,64,"#fff")+B(110,24,6,64,"#fff")+dome(88,20,17,16,"#7d6a4a")+B(86.5,0,3,6,"#c9a227"),
+   // Mumbai
+   B(4,46,168,42,"#c99a5e")+row(8,5,12,x=>arch(x,51,8,14,G)+arch(x,70,8,18,G))+row(110,5,12,x=>arch(x,51,8,14,G)+arch(x,70,8,18,G))+B(4,66,168,2,"#f0dcb0")+B(68,28,40,60,"#d6aa6e")+tri(66,46,14,14,"#8d5f34")+tri(96,46,14,14,"#8d5f34")+dome(88,28,17,20,"#8c8f86")+B(86.7,1,2.6,8,"#f5ecd6")+clock(88,40,7)+arch(78,54,20,34,"#4a3520")+[2,36,132,166].map(x=>B(x,32,8,56,"#b98a50")+tri(x-1,32,10,14,"#8c8f86")).join(""),
+   // Tokyo
+   B(4,42,168,46,"#b04a35")+`<path d="M4 42L9 34H167L172 42Z" fill="#4a5560"/>`+[52,64].map(y=>B(4,y,168,2,"#f5ecd6")).join("")+[24,152].map(x=>B(x-18,32,36,56,"#b8523c")+B(x-18,50,36,2,"#f5ecd6")+`<path d="M${x-19} 32L${x-12} 14Q${x} 4 ${x+12} 14L${x+19} 32Z" fill="#4a5560"/>`+clock(x,24,5)+arch(x-7,58,14,30,Y)+B(x-1,2,2,8,"#4a5560")).join("")+row(48,9,9.2,x=>B(x,45,5,6,Y)+B(x,55,5,8,Y)+arch(x,70,5,12,Y))+tri(74,42,28,14,"#b04a35"),
+   // Flinders Street
+   B(40,46,132,42,"#e0a63c")+row(46,11,11.4,x=>arch(x,51,7,11,"#7a3f22")+B(x,68,7,14,"#7a3f22"))+B(40,64,132,2.5,"#a8452f")+B(20,34,58,54,"#e8b452")+B(28,24,42,11,"#a8452f")+dome(49,25,20,17,"#4f9a86")+B(47.7,3,2.6,6,"#4f9a86")+`<path d="M28 88V64a21 21 0 0 1 42 0V88Z" fill="#4a2f28"/><path d="M28 64a21 21 0 0 1 42 0Z" fill="#ffe9a8"/>`+row(31,6,6.3,x=>clock(x+2,69,2.4))+B(142,16,18,72,"#e8b452")+dome(151,16,9,11,"#4f9a86")+clock(151,28,6),
+   // Dunedin
+   B(4,48,168,40,"#4a4f55")+`<path d="M4 48L10 34H166L172 48Z" fill="#b5533a"/>`+row(48,8,14,x=>arch(x-1,61,11,27,"#f5ecd6")+arch(x+1,63,7,25,"#2a2d30"))+B(4,47,168,3,"#f5ecd6")+[66,112].map(x=>B(x,36,20,16,"#4a4f55")+tri(x-1,37,22,14,"#f5ecd6")+tri(x+3,36,14,9,"#4a4f55")+B(x+6,41,8,8,Y)).join("")+B(12,20,28,68,"#4a4f55")+B(10,18,32,3,"#f5ecd6")+B(12,44,28,2.5,"#f5ecd6")+tri(14,18,24,17,"#4f9a86")+clock(26,32,8)+arch(20,54,12,34,Y)+B(150,30,14,58,"#4a4f55")+dome(157,30,8,10,"#4f9a86"),
+   // Luz
+   arch(96,36,74,52,"#7d959a")+row(104,6,11,x=>B(x,46,1.5,42,"#e8eceb"))+B(4,48,108,40,"#c98a4e")+`<path d="M4 48L9 39H107L112 48Z" fill="#5d6a70"/>`+B(4,66,108,2,"#f5ecd6")+row(9,3,10,x=>arch(x,52,6,12,Y)+arch(x,71,6,17,G))+row(75,3,11,x=>arch(x,52,6,12,Y)+arch(x,71,6,17,G))+B(42,16,28,72,"#d39a5e")+B(40,14,32,3,"#f5ecd6")+[40,66].map(x=>B(x,8,5,9,"#c98a4e")+tri(x-.5,8,6,6,"#5d6a70")).join("")+dome(56,14,8,10,"#5d6a70")+clock(56,29,9)+arch(48,46,16,20,Y)+arch(50,71,12,17,G),
+   // Grand Central
+   B(8,34,160,54,"#ddd0b5")+B(4,30,168,5,"#c9b994")+B(8,78,160,10,"#b9a881")+[32,75,118].map(x=>arch(x,42,26,36,G)+B(x+8,44,1.5,34,"#ddd0b5")+B(x+17,44,1.5,34,"#ddd0b5")).join("")+[13,20,62,68,105,111,149,156].map(x=>B(x,39,4,39,"#f0e6cf")).join("")+`<path d="M66 30Q70 16 78 19Q82 4 88 3Q94 4 98 19Q106 16 110 30Z" fill="#c9b994"/>`+clock(88,21,7),
+   // Edinburgh
+   B(96,34,66,54,"#b9a27c")+B(96,46,66,2,"#8f7b58")+B(96,62,66,2,"#8f7b58")+row(100,4,8,x=>arch(x,50,5,10,G)+arch(x,68,5,20,G))+row(142,3,7,x=>arch(x,50,5,10,G)+arch(x,68,5,20,G))+tri(97,34,12,9,G)+tri(149,34,12,9,G)+B(118,16,22,72,"#c7b18a")+clock(129,27,7.5)+B(116,14,26,3,"#8f7b58")+dome(129,14,9,10,G)+B(128,1,2,6,G)+arch(123,64,12,24,"#4a3520")+[2,33,64].map(x=>`<path d="M${x} 64L${x+15.5} 52L${x+31} 64V88H${x}Z" fill="#9fc3c6"/><path d="M${x} 64L${x+15.5} 52L${x+31} 64M${x+8} 58V88M${x+15.5} 52V88M${x+23} 58V88M${x} 64V88" fill="none" stroke="#3a4a50" stroke-width="1.3"/>`).join(""),
+   // Amsterdam
+   B(4,46,168,42,"#a34a35")+`<path d="M4 46L10 34H166L172 46Z" fill="#4f5b63"/>`+B(4,60,168,2,"#f0dcb0")+row(9,5,11,x=>arch(x,49,6,9,Y)+arch(x,66,6,22,G))+row(117,5,11,x=>arch(x,49,6,9,Y)+arch(x,66,6,22,G))+B(66,30,44,58,"#b0553e")+tri(72,30,32,16,"#b0553e")+arch(77,42,22,46,G)+B(66,38,44,2,"#f0dcb0")+[56,104].map(x=>B(x,20,16,68,"#a34a35")+tri(x-1,20,18,17,"#4f5b63")+clock(x+8,30,6)+B(x,42,16,2,"#f0dcb0")+arch(x+5,48,6,14,Y)).join(""),
+   // Porto
+   B(6,38,164,50,"#cfc8ba")+`<path d="M36 38L42 27H134L140 38Z" fill="#a8503a"/>`+[6,132].map(x=>`<path d="M${x} 32Q${x+4} 14 ${x+12} 12H${x+26}Q${x+34} 14 ${x+38} 32Z" fill="#5d6a70"/>`+B(x,31,38,57,"#d9d2c4")+B(x+15,18,8,9,Y)+arch(x+5,40,9,14,G)+arch(x+24,40,9,14,G)+arch(x+5,62,9,26,G)+arch(x+24,62,9,26,G)).join("")+B(50,42,76,12,"#3f74ad")+row(52,8,9.3,x=>B(x,44,7,8,"#dfeaf5")+`<path d="M${x+1} 50q2.5 -7 5 0" fill="none" stroke="#3f74ad" stroke-width="1.2"/>`)+row(51,3,26,x=>arch(x,58,22,30,G)),
+   // Milan
+   `<path d="M10 40Q88 -14 166 40Z" fill="#8aa3a8"/>`+B(4,38,168,50,"#d5cdbb")+B(4,36,168,4,"#b5ab93")+B(50,24,76,64,"#e0d8c6")+B(48,21,80,4,"#b5ab93")+[56,108].map(x=>`<path d="M${x} 21v-6l3 -6 4 2 2 -3 1 7 3 6Z" fill="#a89d84"/>`).join("")+row(55,3,24,x=>arch(x,44,18,44,G))+B(55,29,66,8,"#b5ab93")+row(9,4,10,x=>B(x,46,6,34,"#a89d84"))+row(131,4,10,x=>B(x,46,6,34,"#a89d84"))+B(4,82,46,6,"#b5ab93")+B(126,82,46,6,"#b5ab93"),
+   // Leipzig
+   [36,64,92,120].map(x=>`<path d="M${x-8} 44Q${x+10} 12 ${x+28} 44Z" fill="#8aa3a8"/>`).join("")+B(4,44,168,44,"#cbb994")+B(4,42,168,3,"#a8966f")+row(62,6,9,x=>B(x,50,5,30,G))+[8,116].map(x=>B(x,30,52,58,"#d9c8a4")+`<path d="M${x-2} 31Q${x+4} 16 ${x+26} 14Q${x+48} 16 ${x+54} 31Z" fill="#5d6a70"/>`+arch(x+11,36,30,52,G)+row(x+17,3,8,q=>B(q,42,1.6,46,"#d9c8a4"))+B(x+11,62,30,2,"#d9c8a4")).join("")+clock(88,38,6),
+   // Budapest
+   B(6,48,164,40,"#dfc48e")+B(34,18,108,70,"#e8d2a2")+`<path d="M28 20H148L140 13H36Z" fill="#b99b62"/>`+`<path d="M50 62a38 38 0 0 1 76 0Z" fill="#8fc0c4"/>`+[30,60,90,120,150].map(a=>`<path d="M88 62L${(88+38*Math.cos(a*Math.PI/180)).toFixed(1)} ${(62-38*Math.sin(a*Math.PI/180)).toFixed(1)}" stroke="#e8d2a2" stroke-width="2.5"/>`).join("")+`<path d="M68 62a20 20 0 0 1 40 0" fill="none" stroke="#e8d2a2" stroke-width="2.5"/>`+B(34,62,108,3,"#b99b62")+row(54,5,14.5,x=>arch(x,68,10,20,G))+[39,129].map(x=>arch(x,28,8,26,"#b99b62")+B(x+2.5,37,3,16,"#f5ecd6")+`<circle cx="${x+4}" cy="35" r="2.3" fill="#f5ecd6"/>`).join("")+B(84,4,8,10,"#b99b62")+row(11,2,11,x=>arch(x,56,7,30,G))+row(147,2,11,x=>arch(x,56,7,30,G)),
+   // Helsinki
+   B(4,50,130,38,"#c98f78")+B(4,47,130,4,"#4f9a86")+row(9,4,8,x=>B(x,56,4,26,G))+row(102,4,8,x=>B(x,56,4,26,G))+B(40,34,58,54,"#d39c85")+`<path d="M36 36Q69 6 102 36Z" fill="#4f9a86"/><path d="M46 88V60a23 23 0 0 1 46 0V88Z" fill="#a86f5a"/>`+arch(51,42,36,46,Y)+row(57,4,7.6,x=>B(x,44,1.5,44,"#a86f5a"))+[37,93].map(x=>B(x,58,8,30,"#8f5c4a")+`<circle cx="${x+4}" cy="55" r="3.6" fill="#8f5c4a"/><circle cx="${x+4}" cy="67" r="4" fill="#fff6d0" stroke="#5a3a2e"/>`).join("")+B(142,20,24,68,"#c98f78")+row(146,3,6.5,x=>B(x,42,3,40,"#a86f5a"))+clock(154,30,7.5)+B(140,17,28,4,"#4f9a86")+dome(154,17,10,11,"#4f9a86")+B(153,2,2,6,"#4f9a86"),
+   // Cairo
+   B(6,42,164,46,"#e2c896")+row(6,17,9.8,x=>B(x,37,6,6,"#e2c896"))+[46,58,70,82].map(y=>B(6,y,164,3,"#cfa56a")).join("")+row(11,4,11,x=>arch(x,56,7,22,G))+row(125,4,11,x=>arch(x,56,7,22,G))+B(58,22,60,66,"#ead4a8")+row(58,7,9,x=>B(x,17,6,6,"#ead4a8"))+`<path d="M70 88V52Q70 34 88 28Q106 34 106 52V88Z" fill="#4a3520"/><path d="M74 60V52Q74 38 88 33Q102 38 102 52V60Z" fill="#6fb3a8"/>`+[6,152].map(x=>B(x,26,18,62,"#ead4a8")+B(x-1,24,20,3,"#cfa56a")+dome(x+9,24,8,12,"#7fa08c")+arch(x+5,34,8,18,"#4a3520")).join(""),
+   // Lahore
+   B(6,48,164,40,"#b0624a")+row(6,17,9.8,x=>B(x,43,6,6,"#b0624a"))+row(38,9,11.6,x=>arch(x,60,8,28,"#4a2a20"))+[14,58,102,146].map((x,i)=>B(x,i%3?20:32,18,68,"#bf7058")+row(x-1,3,7.2,q=>B(q,(i%3?20:32)-5,5,6,"#bf7058"))+B(x,i%3?40:46,18,2,"#e8c9a0")+(i%3?clock(x+9,30,6):B(x+8,36,2,7,"#4a2a20"))+B(x+8,56,2,10,"#4a2a20")).join("")+arch(80,54,18,34,"#4a2a20"),
+   // Kolkata
+   B(4,46,168,42,"#b04a35")+[52,62,74].map(y=>B(4,y,168,2,"#f0dcb0")).join("")+row(9,3,11,x=>arch(x,64,7,24,G))+row(137,3,11,x=>arch(x,64,7,24,G))+[42,76,110].map(x=>B(x,34,24,54,"#b8523c")+tri(x,34,24,9,"#f0dcb0")+arch(x+5,48,14,40,G)).join("")+[34,66,100,132].map(x=>B(x,18,10,70,"#b04a35")+B(x-1,16,12,3,"#f0dcb0")+dome(x+5,16,5,8,"#5a6a5a")+B(x+3,24,4,10,"#4a2018")+B(x,40,10,2,"#f0dcb0")).join("")+clock(88,42,5),
+   // Bangkok
+   `<path d="M26 66Q26 8 88 8T150 66Z" fill="#c9743f"/><path d="M34 66Q34 16 88 16T142 66Z" fill="#8fc0c4"/>`+row(44,9,11,x=>B(x,20,1.5,46,"#f5ecd6"))+B(34,40,108,2,"#f5ecd6")+`<path d="M44 40V30H60V22H116V30H132V40Z" fill="#e8b452" opacity=".55"/>`+clock(88,34,8)+B(6,60,164,28,"#f0e6cf")+B(4,58,168,4,"#d9c8a4")+row(12,13,12,x=>B(x,64,4,24,"#d9c8a4"))+row(17,13,12,x=>B(x,68,6,20,G)),
+   // Kuala Lumpur
+   B(6,46,164,42,"#f3efe4")+B(6,44,164,3,"#cfc6b0")+B(6,64,164,2,"#cfc6b0")+row(11,14,11.3,x=>arch(x,49,7,13,G)+arch(x,69,7,19,G))+B(66,34,44,54,"#fbf8ef")+arch(76,46,24,42,G)+[8,36,64,100,128,156].map((x,i)=>{const y=i===2||i===3?22:32;return B(x,y,12,88-y,"#fbf8ef")+B(x+2,y+2,3,8,G)+B(x+7,y+2,3,8,G)+B(x-1,y-2,14,3,"#cfc6b0")+dome(x+6,y-2,6,9,"#e3dcc8")+B(x+5.4,y-13,1.2,5,"#b5ab93")}).join(""),
+   // Seoul
+   B(6,46,164,42,"#a8482f")+`<path d="M6 46L12 38H164L170 46Z" fill="#6a7a78"/>`+B(6,62,164,2.5,"#e6ddc8")+row(12,4,11,x=>B(x,50,6,9,Y)+B(x,68,6,14,G))+row(125,4,11,x=>B(x,50,6,9,Y)+B(x,68,6,14,G))+B(58,32,60,56,"#b5553a")+B(56,30,64,3,"#e6ddc8")+[56,112].map(x=>B(x,24,8,64,"#e6ddc8")+dome(x+4,24,4.5,7,"#6a7a78")).join("")+dome(88,30,24,22,"#6a8a80")+B(86.5,1,3,8,"#6a8a80")+`<path d="M68 88V58a20 20 0 0 1 40 0V88Z" fill="${G}"/>`+row(74,4,9,x=>B(x,42,1.5,46,"#e6ddc8"))+clock(88,40,7),
+   // Vladivostok
+   B(6,50,164,38,"#ecd9a0")+B(6,64,164,2,"#fff")+row(48,7,12,x=>arch(x,53,7,9,G)+arch(x,69,7,19,G))+`<path d="M44 50L50 38H126L132 50Z" fill="#4f8a6a"/>`+[8,130].map(x=>B(x,42,38,46,"#f2e2b0")+`<path d="M${x-2} 43L${x+11} 14H${x+27}L${x+40} 43Z" fill="#4f8a6a"/>`+B(x+10,12,18,2.5,"#c9a227")+arch(x+6,48,9,14,G)+arch(x+23,48,9,14,G)+arch(x+12,68,14,20,"#6b4a2c")).join("")+B(74,38,28,50,"#f2e2b0")+tri(70,39,36,24,"#4f8a6a")+B(87,8,2,9,"#c9a227")+arch(80,56,16,32,"#6b4a2c")+B(80,44,16,8,"#3f74ad"),
+   // Sydney
+   B(30,42,142,46,"#d6b67c")+B(30,40,142,3,"#a98a52")+row(36,11,12.2,x=>arch(x,62,9,26,"#5a4628"))+row(36,11,12.2,x=>B(x+1,47,7,9,G))+B(30,58,142,2,"#a98a52")+B(84,30,34,12,"#e0c48e")+tri(82,31,38,10,"#a98a52")+B(8,20,24,68,"#e0c48e")+B(6,18,28,3,"#a98a52")+clock(20,31,8.5)+arch(15,46,10,18,G)+B(8,68,24,2,"#a98a52")+B(12,10,16,9,"#d6b67c")+dome(20,10,8,8,"#4f9a86")+B(19.2,0,1.6,5,"#4f9a86"),
+   // Toronto
+   B(4,42,168,46,"#d9d3c3")+B(2,39,172,4,"#b5ad98")+B(46,30,84,12,"#cfc8b5")+B(44,28,88,3,"#b5ad98")+B(46,46,84,42,G)+row(47,11,8.1,x=>B(x,46,4,38,"#eee9dc"))+B(44,84,88,4,"#b5ad98")+B(46,43,84,4,"#cfc8b5")+[8,136].map(x=>row(x,4,8,q=>B(q,50,5,10,G)+B(q,66,5,14,G))).join("")+clock(88,35,4.5),
+   // Los Angeles
+   B(4,56,120,32,"#f5efe0")+`<path d="M2 57L10 48H120L126 57Z" fill="#c0603a"/>`+B(66,34,44,54,"#fbf6ea")+`<path d="M62 36L72 26H104L114 36Z" fill="#c0603a"/>`+arch(76,42,24,46,G)+B(87,42,2,46,"#fbf6ea")+row(10,5,11,x=>arch(x,64,7,24,G))+B(130,16,24,72,"#fbf6ea")+B(128,14,28,3,"#d9cdb0")+B(134,8,16,7,"#f5efe0")+tri(132,8,20,8,"#c0603a")+clock(142,29,8)+arch(138,46,8,24,"#5a9a94")+[120,164].map((x,i)=>B(x-1,50-i*8,2.5,38+i*8,"#6b4a2c")+`<path d="M${x} ${52-i*8}q-12 -6 -13 4q7 -5 13 -1q-3 -11 3 -12q0 7 -2 11q10 -6 12 4q-6 -5 -13 -4Z" fill="#2f8a52"/>`).join(""),
+   // Buenos Aires
+   [64,96,128].map(x=>`<path d="M${x-4} 48Q${x+16} 14 ${x+42} 48Z" fill="#8aa3a8"/>`).join("")+B(4,46,166,42,"#e3d5b5")+B(4,44,166,3,"#b99f6c")+B(4,64,166,2,"#b99f6c")+row(62,9,11.6,x=>arch(x,49,7,12,G)+arch(x,69,7,19,G))+B(12,34,46,54,"#ecdfc3")+B(10,32,50,3,"#b99f6c")+B(17,26,36,7,"#e3d5b5")+dome(35,26,17,17,"#6f8088")+B(33.8,3,2.4,7,"#c9a227")+arch(24,42,22,46,G)+B(24,62,22,2,"#ecdfc3")+row(29,2,10,x=>B(x,46,1.5,42,"#ecdfc3"))+B(14,40,5,48,"#fff8e6")+B(51,40,5,48,"#fff8e6")
+  ];
+})();
+const artSvg=i=>`<svg viewBox="0 0 176 88">${ART[i]}</svg>`;
+const stamps=()=>store.get("stamps",[]);
+function fillStamps(el,list=WORLD.map((_,i)=>i)){
+  const got=stamps();
+  el.replaceChildren(...list.map(i=>{const s=WORLD[i],b=document.createElement("button"), on=got.includes(i);b.type="button";b.className="stamp";b.disabled=!on;
+    if(on)b.innerHTML=artSvg(i);b.append(s.city);b.setAttribute("aria-label",on?`Read about ${s.name}, ${s.city}`:`${s.city}, not visited yet`);b.onclick=()=>openStation(i);return b}));
+}
+let afterStation=null;
+function openStation(i,then,label="Close"){
+  const s=WORLD[i];afterStation=then||null;
+  $("stArt").innerHTML=artSvg(i);$("stName").textContent=s.name;$("stWhere").textContent=`${s.city}, ${s.land}`;$("stMap").innerHTML=G?mapSvg(G.route,G.round):mapSvg([i],0);
+  $("stHist").textContent=s.h;$("stFacts").replaceChildren(...s.f.map(t=>{const li=document.createElement("li");li.textContent=t;return li}));
+  $("stGo").textContent=then?"Back on board":label;$("station").showModal();$("station").scrollTop=0;$("stGo").focus({preventScroll:true});
+}
+$("stGo").onclick=()=>{const f=afterStation;afterStation=null;$("station").close();if(f)f()};
+$("ticketMap").innerHTML=mapSvg(WORLD.map((_,i)=>i),-1);
+
+/* ---------- Railway scene ---------- */
+const uri=(w,b)=>`url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} 100" width="${w}" height="100">${b}</svg>`)}")`;
+const tree=(x,y,h)=>`<path d="M${x} ${y-h}l${h*.32} ${h}h${-h*.64}Z" fill="#2c6a58"/>`;
+document.querySelector(".hills").style.backgroundImage=uri(700,
+  '<circle cx="560" cy="24" r="11" fill="#fbe7a6"/><path d="M0 62Q90 18 190 56T400 44T580 52T700 62V100H0Z" fill="#8bbfae"/><path d="M0 76Q120 48 250 74T500 66T700 76V100H0Z" fill="#5d9c86"/>'+tree(60,78,24)+tree(76,80,18)+tree(330,82,26)+tree(348,84,19)+tree(610,82,22)+'<path d="M0 90Q200 78 380 90T700 90V100H0Z" fill="#437f6b"/>');
+document.querySelector(".poles").style.backgroundImage=uri(260,'<path d="M0 26Q130 40 260 26M0 33Q130 47 260 33" fill="none" stroke="#33413d" stroke-width=".8"/><path d="M130 0" /><rect x="0" y="22" width="3" height="70" fill="#5b4a3a"/><rect x="0" y="25" width="10" height="2.5" fill="#5b4a3a"/><rect x="250" y="25" width="10" height="2.5" fill="#5b4a3a"/>');
+const wheelSvg=(x,r)=>`<g transform="translate(${x} ${100-r})"><g class="w" data-r="${r}"><circle r="${r-1.5}" fill="#2d3436" stroke="#c3cccb" stroke-width="3"/><path d="M${-r+3} 0H${r-3}M0 ${-r+3}V${r-3}" stroke="#c3cccb" stroke-width="2"/></g></g>`;
+const CARS=["#2b7a71","#e88f4a","#35618a","#a8452f"];
+function drawTrain(n,fresh){
+  const shown=Math.min(n,9), W=128;let h="";
+  for(let k=0;k<shown;k++){       // leftmost carriage is the newest
+    const col=CARS[(n-1-k)%CARS.length];
+    h+=`<g class="car"><g transform="translate(${k*W} 0)"><rect x="116" y="82" width="18" height="4" fill="#15191a"/><rect x="4" y="34" width="116" height="48" rx="5" fill="${col}"/><rect y="28" width="124" height="9" rx="4" fill="#15191a"/>${[14,41,68,95].map(x=>`<rect x="${x}" y="44" width="17" height="16" rx="2" fill="#ffe9a8"/>`).join("")}<rect x="4" y="67" width="116" height="4" fill="#f5ecd6"/><rect x="10" y="82" width="104" height="5" fill="#15191a"/>${wheelSvg(28,10)}${wheelSvg(94,10)}</g></g>`;
+  }
+  h+=`<g transform="translate(${shown*W} 0)"><circle class="puff" cx="140" cy="4" r="7"/><circle class="puff" cx="140" cy="4" r="7"/><circle class="puff" cx="140" cy="4" r="7"/><g class="loco">
+   <path d="M133 12h16l-4 24h-8Z" fill="#15191a"/><rect x="130" y="8" width="22" height="6" rx="2" fill="#f0b02e"/>
+   <path d="M80 38v-6a9 9 0 0 1 18 0v6Z" fill="#f0b02e"/><rect x="48" y="36" width="84" height="38" rx="4" fill="#cf4327"/><path d="M70 36V74M112 36V74" stroke="#f0b02e" stroke-width="3"/>
+   <rect x="128" y="33" width="24" height="44" rx="5" fill="#2d3436"/><circle cx="153" cy="46" r="6" fill="#ffe9a8" stroke="#15191a" stroke-width="2"/>
+   <rect x="6" y="20" width="46" height="60" rx="3" fill="#a8341d"/><rect y="14" width="58" height="8" rx="3" fill="#15191a"/><rect x="15" y="30" width="26" height="20" rx="2" fill="#ffe9a8"/>
+   <rect x="6" y="74" width="146" height="8" fill="#15191a"/><path d="M148 80h8l14 19h-24Z" fill="#f0b02e"/>
+   ${wheelSvg(24,11)}${wheelSvg(70,17)}${wheelSvg(108,17)}${wheelSvg(138,9)}<path id="rod" d="M70 83H108" stroke="#f5ecd6" stroke-width="5" stroke-linecap="round"/></g></g>`;
+  const t=$("train");t.innerHTML=`<svg viewBox="0 0 ${shown*W+170} 100">${h}</svg>`;
+  t.classList.remove("new");if(fresh){void t.offsetWidth;t.classList.add("new")}
+  turnWheels();
+}
+let odo=0;                        // how far the train has travelled, in px
+function turnWheels(){
+  const k=100/($("train").offsetHeight||100);
+  document.querySelectorAll("#train .w").forEach(w=>w.setAttribute("transform",`rotate(${(odo*k/w.dataset.r*57.3)%360})`));
+  const a=odo*k/17;$("rod").setAttribute("transform",`translate(${9*Math.cos(a)} ${9*Math.sin(a)})`);
+}
+const stationSvg=(n,art)=>art!==undefined?`<svg viewBox="0 0 176 100"><g transform="translate(0 -10)">${ART[art]}</g><rect y="88" width="176" height="12" fill="#c9bd9f"/><rect y="88" width="176" height="3" fill="#f5ecd6"/><rect x="${88-(n.length*5+9)}" y="70" width="${n.length*10+18}" height="22" rx="3" fill="#15191a" stroke="#f5ecd6" stroke-width="1.5"/><text x="88" y="82" text-anchor="middle" dominant-baseline="central" font-size="17" fill="#f5ecd6">${n}</text></svg>`:`<svg viewBox="0 0 176 100"><rect y="88" width="176" height="12" fill="#c9bd9f"/><rect y="88" width="176" height="3" fill="#f5ecd6"/><rect x="18" y="30" width="5" height="58" fill="#5b4a3a"/><rect x="153" y="30" width="5" height="58" fill="#5b4a3a"/><path d="M4 22L16 6H160L172 22Z" fill="#a8341d"/><path d="M4 22H172" stroke="#f5ecd6" stroke-width="4" stroke-dasharray="9 9"/><rect x="8" y="34" width="160" height="26" rx="3" fill="#15191a" stroke="#f5ecd6" stroke-width="2"/><text x="88" y="48" text-anchor="middle" dominant-baseline="central" font-size="18" fill="#f5ecd6">${n}</text><path d="M54 74H122M62 74V88M114 74V88" stroke="#5b4a3a" stroke-width="5"/></svg>`;
+let here=$("stnA"), next=$("stnB");
+const stnX=()=>$("scene").clientWidth*.62+10;
+function placeStation(name,art){here.innerHTML=stationSvg(name,art);here.style.transform=`translateX(${stnX()}px)`;next.innerHTML=""}
+addEventListener("resize",()=>{if(!riding)here.style.transform=`translateX(${stnX()}px)`});
+let riding=false;
+function scroll(){
+  document.querySelector(".hills").style.backgroundPositionX=-odo*.25+"px";
+  document.querySelector(".poles").style.backgroundPositionX=document.querySelector(".sleepers").style.backgroundPositionX=-odo+"px";
+  turnWheels();
+}
+function rideTo(name,art){            // pull out of this station and into the next
+  if(calm.matches){placeStation(name,art);return sleep(300)}
+  const x=stnX(), D=$("scene").clientWidth+260, o0=odo, dur=2600;
+  next.innerHTML=stationSvg(name,art);riding=true;let puffs=0;
+  return new Promise(res=>{let t0=null;
+    requestAnimationFrame(function f(t){
+      if(t0===null)t0=t; const p=Math.min(1,(t-t0)/dur), d=D*(p<.5?2*p*p:1-2*(1-p)*(1-p));
+      odo=o0+d;scroll();here.style.transform=`translateX(${x-d}px)`;next.style.transform=`translateX(${x+D-d}px)`;
+      if(d/D*14>puffs){puffs++;tone(110+puffs%2*25,.07,"square",.04)}
+      if(p<1)return requestAnimationFrame(f);
+      [here,next]=[next,here];next.innerHTML="";riding=false;res();
+    });
+  });
+}
+
+/* ---------- Confetti ---------- */
+let bits=[], popping=false;
+function confetti(){
+  const c=$("confetti"),x=c.getContext("2d"),W=innerWidth,H=innerHeight,q=Math.min(2,devicePixelRatio||1);
+  c.width=W*q;c.height=H*q;
+  const cols=["#cf4327","#f0b02e","#8cc5d3","#f5ecd6","#5fd08a","#e88f4a"], still=calm.matches;
+  const b=$("board").getBoundingClientRect(), y=Math.min(H,Math.max(80,b.bottom));
+  for(let i=0;i<(still?90:200);i++){
+    const left=i%2, a=(left?-62:-118)*Math.PI/180+(Math.random()-.5)*.95, v=(.45+Math.random()*.75)*Math.min(1150,H*1.35);
+    bits.push({x:still?b.left+Math.random()*b.width:left?b.left+8:b.right-8,y:still?b.top+Math.random()*b.height:y,vx:Math.cos(a)*v*Math.min(1,W/900+.25),vy:Math.sin(a)*v,
+      r:Math.random()*6,s:(Math.random()-.5)*12,w:6+Math.random()*7,h:4+Math.random()*6,c:rand(cols),t:0,life:2.4+Math.random()*1.4,o:i%5===0});
+  }
+  if(popping)return; popping=true;let last=performance.now();
+  requestAnimationFrame(function f(now){
+    const dt=Math.min(.04,Math.max(0,now-last)/1000);last=now;
+    x.setTransform(q,0,0,q,0,0);x.clearRect(0,0,c.width,c.height);
+    bits=bits.filter(p=>(p.t+=dt)<p.life&&p.y<innerHeight+30);
+    for(const p of bits){
+      if(!still){p.vy+=1000*dt;p.vx*=1-1.1*dt;p.vy*=1-1.3*dt;p.x+=p.vx*dt+Math.sin(p.t*6+p.r)*.7;p.y+=p.vy*dt}
+      x.save();x.globalAlpha=Math.min(1,(p.life-p.t)*1.6);x.translate(p.x,p.y);x.rotate(p.r+(still?0:p.s*p.t));x.scale(1,still?1:Math.cos(p.t*7+p.r));x.fillStyle=p.c;
+      if(p.o){x.beginPath();x.arc(0,0,p.w/2,0,7);x.fill()}else x.fillRect(-p.w/2,-p.h/2,p.w,p.h);
+      x.restore();
+    }
+    if(bits.length)requestAnimationFrame(f);else{popping=false;x.clearRect(0,0,c.width,c.height)}
+  });
+}
+
+/* ---------- Game state ---------- */
+let G=null;   // replaced on each new game; async steps stop when their game is no longer G
+const isL=ch=>ch>="A"&&ch<="Z";
+const hiddenIdx=()=>[...G.text].map((c,i)=>i).filter(i=>isL(G.text[i])&&!G.shown.has(i));
+const hiddenLetters=()=>new Set(hiddenIdx().map(i=>G.text[i]));
+const consLeft=()=>[...hiddenLetters()].some(c=>!VOWELS.includes(c));
+const vowsLeft=()=>[...hiddenLetters()].some(c=>VOWELS.includes(c));
+const say=t=>{$("status").textContent=t};
+const show=id=>{["setup","game","end"].forEach(x=>$(x).hidden=x!==id);document.body.classList.toggle("playing",id==="game");$("quitBtn").hidden=id!=="game";scrollTo(0,0);turnWheels()};
+const setHub=t=>{$("hub").textContent=t;$("face").style.display=t===""?"":"none"};
+
+// rounds: a number of stops, or 0 for the endless line
+function startGame(rounds,from,world=false){
+  from=from||{round:0,total:0,solved:0};
+  G={world,route:world?from.route||(from.round?WORLD.map((_,i)=>i).slice(0,TRIP):planRoute()):[],read:false,rounds,round:from.round-1,total:from.total,solved:from.solved,miles:0,tickets:0,misses:0,used:new Set(),
+     phase:"wait",text:"",cells:[],called:new Set(),shown:new Set(),picks:[],bonus:false,tries:null};
+  drawTrain(G.solved);show("game");document.body.classList.toggle("world",world);nextRound();
+}
+const saveKey=()=>G.world?"world":G.rounds?null:"endless";
+const saveTrip=()=>{const k=saveKey();if(k)store.set(k,G.rounds&&G.round+1>=G.rounds?null:{round:G.round+1,total:G.total,solved:G.solved,...(G.world?{route:G.route}:{})})};
+const isBig=()=>G.rounds?G.round===G.rounds-1:(G.round+1)%5===0;   // double miles, then the Last Express
+function loadPuzzle(p){
+  G.text=p.text;G.called=new Set();G.shown=new Set();G.tries=null;
+  [...G.text].forEach((c,i)=>{if(!isL(c))G.shown.add(i)});
+  $("catName").textContent=p.cat;
+  const lines=layout(p.text), top=Math.floor((ROWS-lines.length)/2), b=$("board");
+  b.replaceChildren();G.cells=[];
+  const grid=Array.from({length:COLS*ROWS},()=>{const d=document.createElement("div");d.className="c";b.append(d);return d});
+  let i=0;
+  lines.forEach((ln,r)=>{const left=Math.floor((COLS-ln.length)/2);
+    [...ln].forEach((ch,c)=>{if(ch!==" ")G.cells[i]=grid[(top+r)*COLS+left+c];i++}); i++;});
+  paint();
+}
+function paint(){
+  const T=G.tries;
+  [...G.text].forEach((ch,i)=>{
+    const el=G.cells[i]; if(!el)return;
+    const up=G.shown.has(i), t=T&&!up?T.val[i]:"";
+    el.textContent=up?ch:t||"";
+    el.classList.toggle("l",true); el.classList.toggle("h",!up&&!t); el.classList.toggle("try",!!t);
+    el.classList.toggle("cur",!!T&&T.idx[T.pos]===i);
+  });
+  $("board").setAttribute("aria-label","Puzzle board: "+[...G.text].map((c,i)=>c===" "?" / ":G.shown.has(i)?c:"blank").join(" "));
+}
+async function flip(idxs,gap=230,snd=true){
+  const g=G;
+  for(const i of idxs){
+    if(g!==G)return;
+    G.shown.add(i);paint();
+    const el=G.cells[i];el.classList.remove("flip");void el.offsetWidth;el.classList.add("flip");
+    if(snd)sfx.ding(); await sleep(gap);
+  }
+}
+const revealAll=()=>flip(hiddenIdx(),55,false);
+
+function render(){
+  $("sRound").textContent=fmt(G.miles);$("sTotal").textContent=fmt(G.total);
+  $("sTix").textContent=G.tickets?G.tickets+(G.tickets>1?" tickets":" ticket"):"";
+  const L=$("lamps");L.hidden=G.bonus;L.innerHTML="<span>Chances</span>"+Array.from({length:CHANCES},(_,i)=>`<i${i>=CHANCES-G.misses?' class="out"':""}></i>`).join("");
+  L.setAttribute("aria-label",`${CHANCES-G.misses} of ${CHANCES} chances left`);
+  const ph=G.phase, T=G.tries;
+  document.querySelectorAll(".k").forEach(b=>{
+    const ch=b.dataset.k, v=VOWELS.includes(ch), used=G.called.has(ch)||(ph==="bonusPick"&&G.picks.includes(ch));
+    let on=false;
+    if(ch==="<") on=ph==="solve"&&T.pos>0;
+    else if(ph==="solve") on=true;
+    else if(used) on=false;
+    else if(ph==="consonant") on=!v;
+    else if(ph==="vowel") on=v;
+    else if(ph==="bonusPick") on=G.picks.length<4?!v:v;
+    b.disabled=!on; b.classList.toggle("used",used&&ph!=="solve");
+  });
+  const acts=[];
+  if(ph==="ready"){
+    acts.push(["Spin",doSpin,!consLeft(),1]);
+    acts.push([`Buy a vowel (${VOWEL_COST})`,()=>setPhase("vowel","Which vowel?"),!vowsLeft()||G.miles<VOWEL_COST]);
+    acts.push(["Solve",openSolve,false,!consLeft()]);
+  }
+  if(ph==="vowel") acts.push(["Never mind",()=>setPhase("ready","Spin, buy a vowel or solve.")]);
+  if(ph==="solve"){acts.push(["Submit answer",submitSolve,T.idx.some(i=>!T.val[i]),1]); if(!G.bonus)acts.push(["Cancel",cancelSolve])}
+  if(ph==="roundEnd") acts.push([isBig()&&G.total>0?"Board the Last Express":G.rounds&&G.round+1>=G.rounds?"See your journey":"Next stop",afterRound,false,!G.world||G.read]);
+  if(ph==="roundEnd"&&G.world) acts[G.read?"push":"unshift"](["Read about the station",()=>readStation(afterRound),false,!G.read]);
+  if(G.world&&!G.bonus&&["ready","consonant","vowel","solve"].includes(ph)) acts.push(["Read about the station",()=>readStation()]);
+  if(["ready","consonant","vowel","solve","bonusPick"].includes(ph)) acts.push(["Skip",skipPuzzle]);
+  if(ph==="bonusEnd") acts.push([G.rounds?"See your journey":"Next stop",G.rounds?finish:nextRound,false,1]);
+  if(!G.rounds&&(ph==="roundEnd"||ph==="bonusEnd")) acts.push(["End journey",finish]);
+  const box=$("actions"), had=box.contains(document.activeElement)||document.activeElement===document.body;
+  box.replaceChildren(...acts.map(([t,f,dis,main])=>{const b=document.createElement("button");b.className="btn"+(main?" main":"");b.textContent=t;b.disabled=!!dis;b.onclick=f;return b}));
+  if(had&&ph!=="solve"){const b=box.querySelector("button:not(:disabled)");if(b)b.focus({preventScroll:true})}
+  $("wheel").classList.toggle("can",ph==="ready"&&consLeft());
+}
+async function skipPuzzle(){         // reveal the answer, bank nothing here, move on
+  if(!["ready","consonant","vowel","solve","bonusPick"].includes(G.phase))return;
+  if(G.miles>0&&!confirm(`Skip this phrase? You'll lose the ${fmt(G.miles)} miles from this stop.`))return;
+  if(G.bonus)return endBonus(false,"Skipped. The express leaves without you.");
+  G.tries=null;paint();endRound(false,"",true);
+}
+function readStation(then){G.read=true;openStation(G.route[G.round],then,"Back to the board");if(!then)render()}
+function setPhase(p,msg){G.phase=p;if(msg)say(msg);render()}
+
+async function nextRound(){
+  const g=G;
+  G.round++;G.misses=0;G.miles=0;G.bonus=false;
+  G.mult=isBig()?2:1;
+  G.read=false;
+  const W=G.world?WORLD[G.route[G.round]]:null, name=W?W.city:STATIONS[G.round%STATIONS.length], art=W?G.route[G.round]:undefined;
+  $("roundName").textContent=`Stop ${G.round+1}${G.rounds?" of "+G.rounds:""}${W?"":": "+name}${G.mult>1?" (double miles)":""}`;
+  setHub(G.mult>1?"×2":"");
+  loadPuzzle(W?pickWorld(W):pickPuzzle(G.used));setPhase("wait",`All aboard for ${name}…`);sfx.whistle();
+  await rideTo(name,art); if(g===G) W?setPhase("ready",`Welcome to ${name}. ${G.mult>1?"Every spin pays double here. ":""}Read about the station for clues, or spin.`):beginTurn(G.mult>1?"Every spin pays double here. ":`Welcome to ${name}. `);
+}
+function beginTurn(pre=""){
+  setPhase("ready",pre+(consLeft()?"Spin, buy a vowel or solve.":vowsLeft()?"Only vowels are left.":"Solve it!"));
+}
+function loseTurn(why,canSave=true){
+  if(canSave&&G.tickets>0){G.tickets--;return beginTurn(why+" Your ticket saves you. ")}
+  G.misses++;
+  if(G.misses>=CHANCES) return endRound(false,why);
+  const n=CHANCES-G.misses;
+  beginTurn(`${why} ${n===1?"Last chance":n+" chances left"}. `);
+}
+async function doSpin(){
+  if(G.phase!=="ready"||!consLeft())return;
+  const g=G;setPhase("spinning","Round it goes…");
+  const w=await spinWheel(); if(g!==G)return;
+  if(w===D){
+    G.miles=0;sfx.derail();const t=$("train");t.classList.remove("off");void t.offsetWidth;t.classList.add("off");
+    setPhase("wait","Derailed! Your miles for this stop are gone.");await sleep(1600);if(g===G)loseTurn("Derailed!",false);return;
+  }
+  if(w===M){sfx.miss();setPhase("wait","Missed stop.");await sleep(900);if(g===G)loseTurn("Missed stop.");return}
+  G.ticket=w===T;G.value=(w===T?500:w)*G.mult;
+  if(G.value>=2500)sfx.whistle();
+  setPhase("consonant",`${fmt(G.value)} miles a letter${G.ticket?", plus a ticket":""}. Call a consonant.`);
+}
+async function callLetter(ch){
+  const g=G,v=VOWELS.includes(ch);
+  if(G.called.has(ch))return;
+  if(v)G.miles-=VOWEL_COST;
+  G.called.add(ch);setPhase("wait",`Calling ${ch}…`);
+  const hits=hiddenIdx().filter(i=>G.text[i]===ch);
+  await sleep(350); if(g!==G)return;
+  if(!hits.length){sfx.miss();say(`No ${ch}.`);await sleep(700);if(g===G)loseTurn(`No ${ch}.`);return}
+  await flip(hits); if(g!==G)return;
+  let m=hits.length===1?`One ${ch}. `:`${hits.length} ${ch}s. `;
+  if(!v){const e=G.value*hits.length;G.miles+=e;m=m.trim().slice(0,-1)+` for ${fmt(e)} miles. `;if(G.ticket){G.tickets++;m+="Ticket earned. "}}
+  if(!hiddenIdx().length)return endRound(true,m);
+  beginTurn(m);
+}
+
+/* solving: type straight onto the board */
+function openSolve(){
+  G.tries={idx:hiddenIdx(),val:{},pos:0};
+  setPhase("solve",G.bonus?null:"Type the missing letters, then submit.");paint();
+}
+function cancelSolve(){G.tries=null;paint();setPhase("ready","Spin, buy a vowel or solve.")}
+function typeSolve(ch){
+  const T=G.tries;
+  if(ch==="<"){if(T.pos>0){T.pos--;delete T.val[T.idx[T.pos]]}}
+  else if(T.pos<T.idx.length){T.val[T.idx[T.pos]]=ch;T.pos++}
+  paint();render();
+}
+async function submitSolve(){
+  const g=G,T=G.tries; if(!T||G.phase!=="solve"||T.idx.some(i=>!T.val[i]))return;
+  if(T.idx.every(i=>T.val[i]===G.text[i])){
+    T.idx.forEach(i=>G.shown.add(i));G.tries=null;paint();
+    return G.bonus?endBonus(true):endRound(true,"");
+  }
+  sfx.miss();const b=$("board");b.classList.remove("shake");void b.offsetWidth;b.classList.add("shake");
+  if(G.bonus){G.tries={idx:T.idx,val:{},pos:0};paint();render();return}
+  setPhase("wait","That isn't it.");await sleep(1000);if(g!==G)return;
+  G.tries=null;paint();loseTurn("That isn't it.");
+}
+function celebrate(){G.solved++;drawTrain(G.solved,true);confetti();sfx.win()}
+async function endRound(won,pre,skipped=false){
+  const g=G;setPhase("wait");
+  await revealAll(); if(g!==G)return;
+  if(G.world)store.set("stamps",[...new Set([...stamps(),G.route[G.round]])]);
+  if(won){
+    G.miles=Math.max(G.miles,1000);G.total+=G.miles;celebrate();
+    saveTrip();setPhase("roundEnd",`${pre}Solved! ${fmt(G.miles)} miles banked and a new carriage coupled on.`);
+  } else {if(!skipped)sfx.derail();G.miles=0;saveTrip();setPhase("roundEnd",skipped?"Skipped. Nothing is banked at this stop.":`${pre} Out of chances, so nothing is banked at this stop.`)}
+}
+function afterRound(){
+  if(G.phase!=="roundEnd")return;
+  if(isBig()&&G.total>0)return startBonus();
+  G.rounds&&G.round+1>=G.rounds?finish():nextRound();
+}
+
+/* ---------- Last Express ---------- */
+async function startBonus(){
+  const g=G;
+  G.bonus=true;G.picks=[];G.miles=0;
+  $("roundName").textContent="Last Express";setHub("");
+  loadPuzzle(pickPuzzle(G.used));setPhase("wait","Here comes the Last Express…");sfx.whistle();
+  await rideTo("Last Express");if(g!==G)return;
+  setPhase("bonusPick",`Pick four consonants and a vowel. Then you have 30 seconds to solve for ${fmt(BONUS)} miles.`);
+}
+async function bonusPick(ch){
+  const g=G;G.picks.push(ch);
+  if(G.picks.length<5)return setPhase("bonusPick",`Picked ${G.picks.join(" ")}. `+(G.picks.length<4?`${4-G.picks.length} more.`:"Now a vowel."));
+  G.picks.forEach(c=>G.called.add(c));setPhase("wait","Let's see what you've got…");await sleep(500);if(g!==G)return;
+  await flip(hiddenIdx().filter(i=>G.picks.includes(G.text[i]))); if(g!==G)return;
+  if(!hiddenIdx().length)return endBonus(true);
+  openSolve();
+  const end=Date.now()+30000;let last=null;
+  const tick=()=>{
+    if(g!==G||G.phase!=="solve")return clearInterval(iv);
+    const s=Math.ceil((end-Date.now())/1000);
+    if(s<=0){clearInterval(iv);return endBonus(false)}
+    if(s!==last){last=s;setHub(s);$("roundName").textContent=`${s} seconds left`;if(s<=10)sfx.tick()}
+  };
+  const iv=setInterval(tick,150);
+  say("Type the answer. You can try as often as you like.");tick();
+}
+async function endBonus(won,why="Time's up. The express has left the station."){
+  const g=G;G.tries=null;setPhase("wait");paint();
+  $("roundName").textContent="Last Express";setHub("");
+  await revealAll();if(g!==G)return;
+  if(won){G.total+=BONUS;G.miles=BONUS;celebrate();saveTrip()}else sfx.miss();
+  setPhase("bonusEnd",won?`You made the train! ${fmt(BONUS)} bonus miles.`:why);
+}
+function finish(){
+  const key="best"+(G.world?"World":G.rounds), old=store.get(key,0), best=Math.max(old,G.total);store.set(key,best);
+  if(saveKey())store.set(saveKey(),null);
+  $("endStamps").hidden=!G.world;if(G.world)fillStamps($("endStamps"),G.route.slice(0,G.round+1));
+  $("endTitle").textContent=`You travelled ${fmt(G.total)} miles`;
+  const rows=[["Line",G.world?"Train Around the World":G.rounds?G.rounds+" stops":"Endless"],...(G.world?[["Route",`${WORLD[G.route[0]].city} to ${WORLD[G.route[G.round]].city}`]]:[]),["Stops visited",G.round+1],["Phrases solved",G.solved],[G.total>old?"New best":"Best on this line",fmt(best)+" miles"]];
+  $("standings").replaceChildren(...rows.map(r=>{const li=document.createElement("li");r.forEach(t=>{const e=document.createElement("span");e.textContent=t;li.append(e)});return li}));
+  G=null;show("end");placeStation("End of the line");sfx.whistle();$("again").focus();
+}
+
+/* ---------- Input ---------- */
+function press(ch){
+  if(!G)return;
+  if(G.phase==="solve")return typeSolve(ch);
+  if(ch==="<")return;
+  const v=VOWELS.includes(ch);
+  if(G.phase==="consonant"&&!v||G.phase==="vowel"&&v)callLetter(ch);
+  else if(G.phase==="bonusPick"&&!G.picks.includes(ch)&&(G.picks.length<4?!v:v))bonusPick(ch);
+}
+[...ABC,"<"].forEach(ch=>{const b=document.createElement("button");b.className="k"+(VOWELS.includes(ch)?" v":"");b.dataset.k=ch;b.textContent=ch==="<"?"⌫":ch;if(ch==="<")b.setAttribute("aria-label","Delete letter");b.onclick=()=>press(ch);$("keys").append(b)});
+addEventListener("keydown",e=>{
+  if(!G||$("help").open||$("station").open||e.ctrlKey||e.metaKey||e.altKey)return;
+  const onBtn=e.target.closest&&e.target.closest("button");
+  if(/^[a-z]$/i.test(e.key)){if(!e.repeat)press(e.key.toUpperCase())}
+  else if(e.key==="Backspace"&&G.phase==="solve"){e.preventDefault();press("<")}
+  else if(e.key==="Enter"&&G.phase==="solve"&&!(onBtn&&onBtn.closest("#actions,header"))){e.preventDefault();submitSolve()}
+  else if(e.key==="Escape"&&G.phase==="solve"&&!G.bonus)cancelSolve();
+  else if(e.key===" "&&!onBtn&&G.phase==="ready"){e.preventDefault();doSpin()}
+});
+$("wheel").onclick=()=>{if(G&&G.phase==="ready")doSpin()};
+$("helpBtn").onclick=()=>$("help").showModal();
+const muteLabel=()=>$("muteBtn").textContent=muted?"Sound off":"Sound on";
+$("muteBtn").onclick=()=>{muted=!muted;store.set("muted",muted);muteLabel()};muteLabel();
+function toSetup(){
+  G=null;const w=store.get("world",null);$("resumeWorld").hidden=!w;
+  if(w)$("resumeWorld").textContent=`Continue around the world: ${WORLD[(w.route||WORLD.map((_,i)=>i))[w.round]].city}, ${fmt(w.total)} miles`;
+  fillStamps($("passport"));$("passSum").textContent=`Station passport: ${stamps().length} of ${WORLD.length} stamped`;
+  const e=store.get("endless",null);$("resume").hidden=!e;
+  if(e)$("resume").textContent=`Continue endless: stop ${e.round+1}, ${fmt(e.total)} miles`;
+  drawTrain(3);show("setup");placeStation("Platform 1");
+}
+$("quitBtn").onclick=()=>{if(confirm(G&&saveKey()?"Leave the train? Your finished stops are saved.":"Leave this journey and start a new one?"))toSetup()};
+$("again").onclick=toSetup;
+$("resume").onclick=()=>startGame(0,store.get("endless",null));
+$("resumeWorld").onclick=()=>startGame(TRIP,store.get("world",null),true);
+
+/* ---------- Setup form ---------- */
+$("custom").value=store.get("custom","");$("onlyCustom").checked=store.get("onlyCustom",false);
+function checkCustom(){
+  const {good,bad}=parseCustom($("custom").value);store.set("custom",$("custom").value);
+  $("customMsg").textContent=(good.length?`${good.length} ready to play. `:"")+(bad.length?`Can't use line ${bad.join(", ")}: puzzles need plain letters, words up to 13 letters, and about 45 characters at most.`:"");
+}
+$("custom").oninput=checkCustom;checkCustom();
+$("onlyCustom").onchange=e=>store.set("onlyCustom",e.target.checked);
+$("form").onsubmit=e=>{e.preventDefault();const m=new FormData(e.target).get("mode");m==="world"?startGame(TRIP,null,true):startGame(+m)};
+toSetup();
+
+/* ---------- Installable when hosted; skipped when opened straight from disk ---------- */
+if(location.protocol.startsWith("http")){
+  for(const [rel,href] of [["manifest","manifest.webmanifest"],["apple-touch-icon","icons/icon-180.png"]]){const l=document.createElement("link");l.rel=rel;l.href=href;document.head.append(l)}
+  if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+}
+</script>
+</body>
+</html>
